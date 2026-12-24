@@ -64,9 +64,9 @@ export function unpaidPayLink(order: any): boolean {
   return order?.origin === "Remote_Invoice" && normalizeOrderPayments(order).amountPaid <= 0;
 }
 
-/** A pay link for bags from the shop, which are made already. A deposit or a piece typed in may not be. */
+/** Bags from the shop, paid with a pay link or in Square alone: they are made already. A deposit or a piece typed in may not be. */
 export function readyMadePayLink(order: any): boolean {
-  if (order?.origin !== "Remote_Invoice" || order.orderType === CUSTOM_DEPOSIT) return false;
+  if (!["Remote_Invoice", "Square"].includes(order?.origin) || order.orderType === CUSTOM_DEPOSIT) return false;
   const lines = orderLines(order);
   return lines.length > 0 && !lines.some(isCustomPiece);
 }

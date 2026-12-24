@@ -137,7 +137,9 @@ export type Placed =
   | { ok: false; status: number; answer: Refusal };
 
 const NOT_THEIRS = "This order couldn’t be placed. Refresh the page and try again. Nothing was charged.";
-const CHECK = "Check this order: the bag was sold or changed while the payment went through. Look in Orders to see if someone else bought the same bag.";
+export const NOTHING_TO_PAY = "This code takes off the whole price, so there’s nothing to pay here. Message us and we’ll set your order up.";
+/** The note on a paid order whose bag went to someone else meanwhile. */
+export const SOLD_MEANWHILE = "Check this order: the bag was sold or changed while the payment went through. Look in Orders to see if someone else bought the same bag.";
 
 /** Places one order. `body.again`: it was sent before, and its card may have been charged. */
 export async function placeOrder(kind: WebsiteOrder, body: any, readSale: ReadSale, { db, square, tell, send }: Shop): Promise<Placed> {
@@ -194,7 +196,7 @@ export async function placeOrder(kind: WebsiteOrder, body: any, readSale: ReadSa
     if (there) return there;
     keeping = keep();
     offer = await beforeCharging(within(10_000, keeping));
-    if (offer.due <= 0) throw new ForCustomer("This code takes off the whole price, so there’s nothing to pay here. Message us and we’ll set your order up.", 409);
+    if (offer.due <= 0) throw new ForCustomer(NOTHING_TO_PAY, 409);
     // Nobody pays another amount than the button said, such as when a price changed while the page was open
     if (body.amount != null && !(Math.abs(Number(body.amount) - offer.due) < 0.005)) {
       throw new ForCustomer(`The price has changed: ${dollars(offer.due)} is due today, not ${dollars(body.amount)}. Refresh the page and try again. Nothing was charged.`, 409);
@@ -234,7 +236,7 @@ export async function placeOrder(kind: WebsiteOrder, body: any, readSale: ReadSa
       const there = await transaction.get(ref);
       if (there.exists) return { order: there.data(), sold: [], isNew: false };
       const bag = await lock?.(transaction);
-      const whole = bag?.missing.length ? { ...order, notes: [order.notes, CHECK].filter(Boolean).join("\n") } : order;
+      const whole = bag?.missing.length ? { ...order, notes: [order.notes, SOLD_MEANWHILE].filter(Boolean).join("\n") } : order;
       transaction.set(ref, whole);
       return { order: whole, sold: bag?.take(nowIso) ?? [], isNew: true };
     });

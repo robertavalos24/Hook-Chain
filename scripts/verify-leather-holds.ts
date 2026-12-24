@@ -4,7 +4,6 @@
  * Nothing leaves this computer. Run after `npm run build`:  npm run test:leather-holds
  */
 import assert from "assert";
-import { createHmac } from "crypto";
 import { isHeldOwing, readHoldRequest } from "../src/lib/heldBags";
 import { bagsTaken } from "../src/lib/orderBags";
 import { orderMenuEntries, orderRowNextStep } from "../src/lib/orderRows";
@@ -15,7 +14,7 @@ import { startStudioServer } from "./studioServer";
 const KEY = "made-up-key";
 const STUDIO = "studio@example.com";
 const ANA = "ana@example.com";
-const { base, ask, askAsCustomer, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.LEATHER_HOLDS_PORT || 3983), {
+const { base, ask, askAsCustomer, tell, saved, paths, notice, log, stop } = await startStudioServer(Number(process.env.LEATHER_HOLDS_PORT || 3983), {
   SQUARE_ACCESS_TOKEN: "made-up",
   SQUARE_LOCATION_ID: "made-up",
   SQUARE_WEBHOOK_SIGNATURE_KEY: KEY,
@@ -48,14 +47,7 @@ const paymentFor = (call: any, over: any = {}) => ({
   note: call.body.payment_note,
   ...over
 });
-/** Sends the server a notice about a payment the way Square does: signed. */
-async function squareTells(payment: any, type = "payment.updated") {
-  const at = `${base}/api/square/webhook`;
-  const body = JSON.stringify({ type, data: { object: { payment } } });
-  const signature = createHmac("sha256", KEY).update(at).update(body).digest("base64");
-  const reply = await fetch(at, { method: "POST", headers: { "Content-Type": "application/json", "x-square-hmacsha256-signature": signature }, body });
-  assert.strictEqual(reply.status, 200, await reply.text());
-}
+const squareTells = async (payment: any, type?: string) => assert.strictEqual(await notice(payment, type), 200);
 
 async function run() {
   // ---- What the studio types ----
@@ -166,6 +158,15 @@ async function run() {
   await squareTells(late);
   assert.ok((await saved(`orders/${lateId}`)).notes.startsWith("Check this one"));
   assert.strictEqual((await piece()).status, "available");
+
+  // ---- An order that the studio deletes stays deleted, however often Square writes ----
+  await seed();
+  await hold();
+  const deleted = paymentFor(await lastAsked());
+  await squareTells(deleted);
+  assert.strictEqual((await ask("DELETE", `/api/orders/${(await piece()).holdId}`)).status, 200);
+  await squareTells(deleted);
+  assert.deepStrictEqual(await paths("orders"), []);
 
   // ---- A paid hold the studio ends keeps its order, and the bag can be held again ----
   await seed();

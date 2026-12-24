@@ -36,7 +36,7 @@ export function fetchPublicCatalog(opts: { fresh?: boolean } = {}): Promise<any>
     if (hit) return Promise.resolve(hit);
     if (inflight) return inflight;
   }
-  const req = requestPublicCatalog().then((body) => {
+  const req = requestPublicCatalog(opts.fresh).then((body) => {
     cached = { at: Date.now(), body };
     return body;
   });
@@ -45,12 +45,14 @@ export function fetchPublicCatalog(opts: { fresh?: boolean } = {}): Promise<any>
   return req;
 }
 
-async function requestPublicCatalog(): Promise<any> {
+async function requestPublicCatalog(isFresh = false): Promise<any> {
   let lastError: unknown = null;
+  // The browser and the server keep the list for some seconds too
+  const past = isFresh ? `?_t=${Date.now()}` : "";
 
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     try {
-      const res = await fetch("/api/public/catalog", { headers: { Accept: "application/json" } });
+      const res = await fetch(`/api/public/catalog${past}`, { headers: { Accept: "application/json" } });
       if (!res.ok) throw new Error(`Catalog request failed with status ${res.status}`);
       const body = await res.json();
       if (!body || body.success === false) throw new Error(body?.error || "Catalog response was empty");

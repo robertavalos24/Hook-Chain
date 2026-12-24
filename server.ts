@@ -60,7 +60,24 @@ import {
   undoDonation
 } from "./server/bagCounts";
 import { ringUp } from "./server/registerSales";
-import { bagIdOn, beforeCharging, ForCustomer, placeOrder, readCustomer, readDelivery, stopped, UNCLEAR, type ReadSale } from "./server/websiteOrders";
+import {
+  closeLeftPages,
+  emailInSquare,
+  isRegistersOwn,
+  markPayment,
+  moneyIsIn,
+  openPage,
+  orderInSquare,
+  pageDetails,
+  paidAmount,
+  paidAt,
+  paidOrClosed,
+  saleKind,
+  saveSquareSale,
+  type Shelf,
+  websiteOrderOf
+} from "./server/squareSales";
+import { bagIdOn, beforeCharging, ForCustomer, NOTHING_TO_PAY, placeOrder, readCustomer, readDelivery, stopped, UNCLEAR, type ReadSale } from "./server/websiteOrders";
 import { addEntry, bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
 import { changeItem, deleteMaterial, deleteRecipe, isWhole, saveItem } from "./server/catalog";
 import { customOrder, customStyles, priceCustomBag, yarnColours } from "./server/customBags";
@@ -81,7 +98,7 @@ import { isBackupDue, listBackups, makeBackup, readBackup } from "./server/backu
 import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
 import { bagColour, bagCount, bagNameFrom, cleanBagName, lineNames, orderLines, orderMaterial, ownBagName } from "./src/lib/saleMaterial";
 import { orderDelivery, placeInWords, tookItHome } from "./src/lib/salePlace";
-import { customerFirstName } from "./src/lib/customerName";
+import { customerFirstName, customerRealName } from "./src/lib/customerName";
 import { CUSTOM_DEPOSIT } from "./src/lib/registerSale";
 import { SQUARE_NOTE, shopsOwnNote } from "./src/lib/squareNotes";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
@@ -99,6 +116,7 @@ import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPaym
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
 import { customerEmailOnFile, statusEmailAfterSave, statusEmailRecord, type StatusEmailKind } from "./src/lib/orderStatusEmail";
 import {
+  type CheckoutHold,
   CHECKOUT_HOLD_MESSAGE,
   checkoutHoldExpiryIso,
   isCheckoutHoldActive,
@@ -693,151 +711,88 @@ function unavailableReason(bag: any, sessionId: string): string {
 }
 
 /** Keeps a crochet bag for one payment, for a while. Throws the reason when it can't be bought. */
-async function claimCheckoutHold(db: FirebaseFirestore.Firestore, bagId: string, sessionId: string, source: string): Promise<{ bag: any; expiresAt: string }> {
-  const nowIso = new Date().toISOString();
-  const expiresAt = checkoutHoldExpiryIso();
-  const bag = await db.runTransaction(async (transaction) => {
-    const ref = db.collection("materials").doc(bagId);
-    const data = (await transaction.get(ref)).data();
-    const reason = unavailableReason(data, sessionId);
-    if (reason) throw new ForCustomer(reason, 409);
-    transaction.update(ref, { checkoutHold: { active: true, sessionId, expiresAt, createdAt: nowIso, source }, updatedAt: nowIso });
-    return data;
+async function claimCheckoutHold(db: FirebaseFirestore.Firestore, bagId: string, sessionId: string, source: string): Promise<{ bag: any; hold: CheckoutHold }> {
+  const ref = db.collection("materials").doc(bagId);
+  const claim = () =>
+    db.runTransaction(async (transaction) => {
+      const bag = (await transaction.get(ref)).data();
+      const reason = unavailableReason(bag, sessionId);
+      if (reason) throw new ForCustomer(reason, 409);
+      // The time of whoever wanted it before is up. They went to Square's page, though, and may have paid there
+      const before = readCheckoutHold(bag);
+      if (before?.squareOrderId) return { bag, before };
+      const nowIso = new Date().toISOString();
+      const hold: CheckoutHold = { active: true, sessionId, expiresAt: checkoutHoldExpiryIso(), createdAt: nowIso, source };
+      transaction.update(ref, { checkoutHold: hold, updatedAt: nowIso });
+      return { bag, hold };
+    });
+  let claimed = await claim();
+  if (claimed.before) {
+    await settleCheckout(db, bagId, claimed.before);
+    claimed = await claim();
+  }
+  const { bag, hold } = claimed;
+  if (!hold) throw new ForCustomer(CHECKOUT_HOLD_MESSAGE, 409);
+  publicCatalogCache = null;
+  return { bag, hold };
+}
+
+/** Lets go of a bag that is kept for this payment. One that is kept for another stays kept. */
+async function releaseCheckoutHold(db: FirebaseFirestore.Firestore, bagId: string, sessionId: string): Promise<void> {
+  const ref = db.collection("materials").doc(bagId);
+  await db.runTransaction(async (transaction) => {
+    if (readCheckoutHold((await transaction.get(ref)).data())?.sessionId !== sessionId) return;
+    transaction.update(ref, { checkoutHold: FieldValue.delete(), updatedAt: new Date().toISOString() });
   });
   publicCatalogCache = null;
-  return { bag, expiresAt };
 }
 
-async function releaseCheckoutHold(
-  db: FirebaseFirestore.Firestore,
-  bagId: string,
-  sessionId?: string
-): Promise<boolean> {
-  let released = false;
-  let squareOrderId = "";
-  let squarePaymentLinkId = "";
-  await db.runTransaction(async (transaction) => {
-    const bagRef = db.collection("materials").doc(String(bagId));
-    const bagSnap = await transaction.get(bagRef);
-    if (!bagSnap.exists) return;
-    const data = bagSnap.data() || {};
-    const hold = readCheckoutHold(data);
-    if (!hold) return;
-    if (sessionId && hold.sessionId !== sessionId && isCheckoutHoldActive(data)) return;
-    squareOrderId = hold.squareOrderId || "";
-    squarePaymentLinkId = hold.squarePaymentLinkId || "";
-    released = true;
-    transaction.update(bagRef, {
-      checkoutHold: FieldValue.delete(),
-      updatedAt: new Date().toISOString()
-    });
-  });
-  if (released) {
-    void cancelSquareCheckoutSession(squarePaymentLinkId, squareOrderId);
-    publicCatalogCache = null;
-  }
-  return released;
-}
+/** The studio's bags, to tell which ones were sold in Square. */
+const readShelf = async (): Promise<Shelf> => ({
+  crochet: (await readRecords("materials")).filter(isReadyMadeItemRecord),
+  leather: await readRecords(LEATHER_COLLECTION)
+});
 
-async function cancelSquareCheckoutSession(paymentLinkId: string, orderId: string): Promise<void> {
-  if (!paymentLinkId && !orderId) return;
+/**
+ * Finds out what became of a bag that is kept for a payment. One that was paid for on Square's page is saved as sold,
+ * whether or not Square sends word of it. Otherwise the page is closed, so that nobody pays for a bag that goes to
+ * somebody else. "unknown": Square can't say, and the bag stays kept. `isExpected`: see `paidOrClosed`.
+ */
+async function settleCheckout(db: FirebaseFirestore.Firestore, bagId: string, hold: CheckoutHold, isExpected = false): Promise<"sold" | "free" | "unknown"> {
+  let paid: { payment: any; order: any } | null = null;
   try {
-    const config = await getSquareConfig();
-    if (!config.accessToken) return;
-    const headers = {
-      "Square-Version": "2024-05-15",
-      Authorization: `Bearer ${config.accessToken}`,
-      "Content-Type": "application/json"
-    };
-    let linkId = paymentLinkId;
-    if (!linkId && orderId) {
-      const listed = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, { headers });
-      if (listed.ok) {
-        const body = await listed.json();
-        const match = (body.payment_links || []).find((link: any) => link?.order_id === orderId);
-        linkId = match?.id || "";
-      }
-    }
-    if (!linkId) {
-      console.warn("[Checkout Hold] No Square payment link to delete for order", orderId);
-      return;
-    }
-    const deleted = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(linkId)}`, {
-      method: "DELETE",
-      headers
-    });
-    if (!deleted.ok) {
-      const detail = await deleted.text();
-      console.warn("[Checkout Hold] Square payment link was not deleted:", deleted.status, detail.slice(0, 300));
-    }
+    if (hold.squareOrderId) paid = await paidOrClosed(await getSquareConfig(), hold, isExpected);
   } catch (err: any) {
-    console.warn("[Checkout Hold] Square session was not canceled:", err?.message || err);
+    console.warn(`[Checkout] Nobody knows yet what became of ${hold.squareOrderId}:`, err?.message || err);
+    return "unknown";
   }
+  const saved = paid && (await saveSquareSale(db, paid.payment, paid.order, readShelf));
+  if (saved) {
+    const { id } = saved.order;
+    await afterSquareSale(saved, emailInSquare(paid.payment, paid.order)).catch((err) => console.warn(`[Checkout] After ${id} was saved:`, err?.message || err));
+  }
+  // A new sale has let go of its bag. One that was saved before may have left it kept
+  if (!saved?.isNew) await releaseCheckoutHold(db, bagId, hold.sessionId);
+  return saved ? "sold" : "free";
 }
 
-/** Closes unpaid shop links whose hold is already gone, so the old page cannot still be paid. */
-async function cancelAbandonedCheckoutLinks(): Promise<{ links: number; closed: number; listStatus: number; note: string }> {
-  const summary = { links: 0, closed: 0, listStatus: 0, note: "" };
-  try {
-    const config = await getSquareConfig();
-    const db = getFirestoreInstance();
-    if (!config.accessToken || !db) {
-      summary.note = "square or firestore unavailable";
-      return summary;
-    }
-    const headers = {
-      "Square-Version": "2024-05-15",
-      Authorization: `Bearer ${config.accessToken}`,
-      "Content-Type": "application/json"
-    };
-    const links: any[] = [];
-    let cursor = "";
-    for (let page = 0; page < 5; page++) {
-      const url = new URL(`${config.baseUrl}/v2/online-checkout/payment-links`);
-      url.searchParams.set("limit", "100");
-      if (cursor) url.searchParams.set("cursor", cursor);
-      const listed = await fetch(url.toString(), { headers });
-      summary.listStatus = listed.status;
-      const body = await listed.json().catch(() => ({}));
-      if (!listed.ok) {
-        summary.note = String(body?.errors?.[0]?.code || body?.errors?.[0]?.detail || "list failed").slice(0, 160);
-        return summary;
-      }
-      links.push(...(body.payment_links || []));
-      cursor = body.cursor || "";
-      if (!cursor) break;
-    }
-    summary.links = links.length;
-    for (const link of links) {
-      if (!link?.id || !link?.order_id) continue;
-      const orderResp = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(link.order_id)}`, { headers });
-      if (!orderResp.ok) continue;
-      const order = (await orderResp.json())?.order;
-      if (!order || order.state !== "OPEN") continue;
-      const bagId = String(order.metadata?.bagId || "");
-      const sessionId = String(order.metadata?.holdSessionId || "");
-      if (!bagId || !sessionId) continue;
-      const bagSnap = await db.collection("materials").doc(bagId).get();
-      const data = bagSnap.exists ? bagSnap.data() : null;
-      const hold = readCheckoutHold(data);
-      if (hold && hold.sessionId === sessionId && isCheckoutHoldActive(data)) continue;
-      const before = summary.closed;
-      await cancelSquareCheckoutSession(link.id, link.order_id);
-      const check = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(link.id)}`, { headers });
-      if (check.status === 404) summary.closed += 1;
-      else if (before === summary.closed) summary.note += ` link remained ${check.status}`;
-    }
-    if (!summary.note) summary.note = summary.links ? "swept" : "no links listed";
-  } catch (err: any) {
-    summary.note = String(err?.message || "sweep failed").slice(0, 160);
-    console.warn("[Checkout Hold] Abandoned Square links were not swept:", err?.message || err);
-  }
-  return summary;
+/** The time of some payments is up. The shop's list shows their bags as they are now, and on hold while Square can't say. */
+async function settleExpiredCheckouts(db: FirebaseFirestore.Firestore, bags: any[]): Promise<void> {
+  const settle = async (bag: any, at: number) => {
+    const id = String(bag.id);
+    const hold = readCheckoutHold(bag);
+    const now = await within(2_000, settleCheckout(db, id, hold))
+      .then((became) => (became === "unknown" ? null : readRecord("materials", id)))
+      .catch(() => null);
+    bags[at] = now ?? { ...bag, checkoutHold: { ...hold, expiresAt: checkoutHoldExpiryIso() } };
+  };
+  await Promise.all(bags.map((bag, at) => (isCheckoutHoldExpired(bag) ? settle(bag, at) : null)));
 }
 
-async function releaseExpiredCheckoutHolds(db: FirebaseFirestore.Firestore, bags: any[]): Promise<void> {
-  const expired = bags.filter((bag) => bag?.id && isCheckoutHoldExpired(bag));
-  await Promise.all(expired.map((bag) => releaseCheckoutHold(db, String(bag.id)).catch(() => false)));
+/** Closes the pages at Square that customers have left. It fails when Square can't be asked, and without the shop's records. */
+async function sweepCheckouts(): Promise<{ pages: number; closed: number }> {
+  const bags = getFirestoreInstance().collection("materials");
+  return closeLeftPages(await getSquareConfig(), async (bagId, sessionId) => readCheckoutHold((await bags.doc(bagId).get()).data())?.sessionId === sessionId);
 }
 
 const app = express();
@@ -1003,8 +958,12 @@ app.get("/api/health", (_req, res) => {
 
 // Closes abandoned Square checkout links. Studio login only: each run makes many Square API calls.
 app.post("/api/admin/sweep-checkouts", requireAdminAuth, async (_req, res) => {
-  const sweep = await cancelAbandonedCheckoutLinks();
-  return res.json({ success: true, sweep });
+  try {
+    res.json({ success: true, sweep: await sweepCheckouts() });
+  } catch (err: any) {
+    console.error("[Checkout] The pages at Square weren't looked through:", err?.message || err);
+    res.status(500).json({ success: false, error: "The pages at Square couldn't be looked through. Try again." });
+  }
 });
 
 // Apple Pay Domain Association verification endpoint (Square & Apple Pay)
@@ -1582,12 +1541,7 @@ app.get("/api/public/catalog", async (req, res) => {
       };
     };
 
-    if (db) {
-      await releaseExpiredCheckoutHolds(db, rawMaterials).catch(() => undefined);
-      rawMaterials.forEach((bag) => {
-        if (isCheckoutHoldExpired(bag)) delete bag.checkoutHold;
-      });
-    }
+    if (db) await settleExpiredCheckouts(db, rawMaterials);
 
     const allReadyMadeBags = assignUniquePublicSlugs(
       rawMaterials
@@ -3478,20 +3432,24 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
   }
 });
 
+/** Where the shop's records keep an order, by its id or its order number, or null. It fails when they can't be read. */
+async function orderRecord(db: FirebaseFirestore.Firestore, id: string): Promise<FirebaseFirestore.DocumentSnapshot | null> {
+  // Nothing can be kept under an empty id, or under one with a slash in it
+  if (!id || id.includes("/")) return null;
+  const orders = db.collection("orders");
+  const named = await orders.doc(id).get();
+  return named.exists ? named : (await orders.get()).docs.filter((doc) => String(doc.data().orderId) === id).pop() ?? null;
+}
+
 /** An order by its id or its order number, or null. It fails when the orders can't be read: null means it isn't there. */
 async function findStudioOrderById(targetId: string): Promise<any | null> {
   const db = getFirestoreInstance();
-  // Nothing can be kept under an empty id, or under one with a slash in it
-  if (db && targetId && !targetId.includes("/")) {
-    const orders = db.collection("orders");
-    const named = await orders.doc(targetId).get();
-    const found = named.exists ? named : (await orders.get()).docs.filter((doc: any) => String(doc.data().orderId) === targetId).pop();
-    if (found) {
-      const rawOrder = { id: found.id, ...found.data() };
-      const normalized = applyOrderPaymentFields(rawOrder);
-      await migrateOrderLegacyFieldsInFirestoreIfNeeded(db, found.id, rawOrder, normalized);
-      return normalized;
-    }
+  const found = db && (await orderRecord(db, targetId));
+  if (found) {
+    const rawOrder = { id: found.id, ...found.data() };
+    const normalized = applyOrderPaymentFields(rawOrder);
+    await migrateOrderLegacyFieldsInFirestoreIfNeeded(db, found.id, rawOrder, normalized);
+    return normalized;
   }
 
   const dbData = await getStoredDatabase();
@@ -5673,7 +5631,7 @@ const NOTICE_ABOUT = {
 
 export async function notifyStudioOfNewOrder(order: {
   id: string;
-  kind: "Ready-made" | "Made again" | "Custom order" | "Leather" | "Leather preorder" | "Deposit for a held bag" | "Pickup hold";
+  kind: "Ready-made" | "Made again" | "Custom order" | "Leather" | "Leather preorder" | "Deposit for a held bag" | "Pickup hold" | "Pay link";
   bagName?: string;
   /** Made again: the studio needs its colour, which isn't in every bag's name. */
   isRemake?: boolean;
@@ -5745,7 +5703,8 @@ export async function sendOrderConfirmationEmailOnce(params: {
   paymentId?: string;
   trigger: "auto" | "manual_resend";
   actor?: string;
-  fallbackOrderData?: any;
+  /** Where it goes when the order has no address: one that the customer gave Square. */
+  customerEmail?: string;
 }): Promise<{
   success: boolean;
   status: "sent" | "failed" | "skipped";
@@ -5766,15 +5725,7 @@ export async function sendOrderConfirmationEmailOnce(params: {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
-  // Pre-load local fallback order in case Firestore document needs fallback fields
-  const localDb = await getStoredDatabase();
-  const localOrder = Array.isArray(localDb.orders)
-    ? localDb.orders.find((o: any) => o && (String(o.id) === orderId || String(o.orderId) === orderId))
-    : null;
-  const baseFallbackOrder = params.fallbackOrderData
-    ? { ...(localOrder || {}), ...params.fallbackOrderData, id: orderId }
-    : localOrder;
-
+  let orderRef: FirebaseFirestore.DocumentReference | undefined;
   let claimedOrder: any = null;
   let customerEmail = "";
 
@@ -5783,30 +5734,17 @@ export async function sendOrderConfirmationEmailOnce(params: {
   // =========================================================================
   if (db) {
     try {
-      const orderRef = db.collection("orders").doc(orderId);
+      orderRef = (await orderRecord(db, orderId))?.ref;
       const txOutcome = await db.runTransaction(async (transaction: any) => {
-        const orderSnap = await transaction.get(orderRef);
-        const existingOrder = orderSnap.exists
-          ? { id: orderSnap.id, ...orderSnap.data() }
-          : baseFallbackOrder
-          ? { ...baseFallbackOrder, id: orderId }
-          : null;
+        const orderSnap = orderRef && (await transaction.get(orderRef));
+        if (!orderSnap?.exists) return { claimed: false, reason: "order_not_found" };
+        const existingOrder: any = { id: orderSnap.id, ...orderSnap.data() };
 
-        if (!existingOrder) {
-          return { claimed: false, reason: "order_not_found" };
-        }
-
-        const resolvedEmail = String(
-          existingOrder.customerEmail ||
-            existingOrder.email ||
-            existingOrder.customerContact ||
-            baseFallbackOrder?.customerEmail ||
-            ""
-        )
-          .trim()
-          .toLowerCase();
-
-        if (!resolvedEmail || !resolvedEmail.includes("@")) {
+        // A phone number can stand where the customer's contact goes
+        const resolvedEmail = [existingOrder.customerEmail, existingOrder.email, existingOrder.customerContact, params.customerEmail]
+          .map((address) => String(address ?? "").trim().toLowerCase())
+          .find((address) => address.includes("@"));
+        if (!resolvedEmail) {
           return { claimed: false, reason: "no_valid_email", order: existingOrder };
         }
 
@@ -5819,8 +5757,10 @@ export async function sendOrderConfirmationEmailOnce(params: {
           };
         }
 
-        // Prevent concurrent in-flight sends even on manual click
-        if (existingOrder.confirmationEmailStatus === "sending") {
+        // Prevent concurrent in-flight sends even on manual click. One that has been on its way for minutes never got
+        // there, such as when the server was restarted, and can be sent again.
+        const sinceLastTry = nowMs - Date.parse(existingOrder.confirmationEmailLastAttemptAt);
+        if (existingOrder.confirmationEmailStatus === "sending" && sinceLastTry < 3 * 60_000) {
           return {
             claimed: false,
             reason: "already_sending",
@@ -5875,11 +5815,7 @@ export async function sendOrderConfirmationEmailOnce(params: {
           updatedAt: nowIso
         };
 
-        if (orderSnap.exists) {
-          transaction.update(orderRef, claimFields);
-        } else {
-          transaction.set(orderRef, sanitizeForFirestore({ ...existingOrder, ...claimFields }), { merge: true });
-        }
+        transaction.update(orderRef, claimFields);
 
         if (paymentLockRef && trigger === "auto") {
           transaction.set(paymentLockRef, {
@@ -5923,6 +5859,10 @@ export async function sendOrderConfirmationEmailOnce(params: {
               ? "Rate limit reached: maximum 3 confirmation emails per customer within 24 hours."
               : txOutcome.reason === "no_valid_email"
               ? "No valid customer email address on this order."
+              : txOutcome.reason === "already_sending"
+              ? "This email is on its way right now. Look again in a few minutes."
+              : txOutcome.reason === "order_not_found"
+              ? GONE
               : undefined,
           order: txOutcome.order
         };
@@ -5941,23 +5881,21 @@ export async function sendOrderConfirmationEmailOnce(params: {
     }
   } else {
     // Fallback if Firestore is uninitialized
-    if (!baseFallbackOrder) {
+    const { orders } = await getStoredDatabase();
+    const ownOrder = Array.isArray(orders) ? orders.find((o: any) => o && (String(o.id) === orderId || String(o.orderId) === orderId)) : null;
+    if (!ownOrder) {
       return { success: false, status: "skipped", reason: "order_not_found", error: "Order not found" };
     }
-    customerEmail = String(
-      baseFallbackOrder.customerEmail || baseFallbackOrder.email || baseFallbackOrder.customerContact || ""
-    )
-      .trim()
-      .toLowerCase();
+    customerEmail = String(ownOrder.customerEmail || ownOrder.email || ownOrder.customerContact || "").trim().toLowerCase();
     if (!customerEmail || !customerEmail.includes("@")) {
       return { success: false, status: "skipped", reason: "no_valid_email", error: "No valid customer email" };
     }
-    if (trigger === "auto" && baseFallbackOrder.confirmationEmailSentAt) {
-      return { success: true, status: "skipped", reason: "already_sent_for_order", order: baseFallbackOrder };
+    if (trigger === "auto" && ownOrder.confirmationEmailSentAt) {
+      return { success: true, status: "skipped", reason: "already_sent_for_order", order: ownOrder };
     }
     claimedOrder = {
-      ...baseFallbackOrder,
-      confirmationEmailSentAt: baseFallbackOrder.confirmationEmailSentAt || nowIso,
+      ...ownOrder,
+      confirmationEmailSentAt: ownOrder.confirmationEmailSentAt || nowIso,
       confirmationEmailStatus: "sending"
     };
   }
@@ -6076,7 +6014,7 @@ export async function sendOrderConfirmationEmailOnce(params: {
             newValue: `${finalStatus} (${finalCompletedIso})`
           })
         ]
-      : existingActivityLog;
+      : undefined;
 
   const postSendUpdates: Record<string, any> = {
     confirmationEmailSentAt: claimedOrder.confirmationEmailSentAt || nowIso,
@@ -6086,13 +6024,13 @@ export async function sendOrderConfirmationEmailOnce(params: {
     confirmationEmailResendHistory: nextResendHistory,
     receiptDispatched: sendSucceeded,
     receiptDispatchedAt: sendSucceeded ? (claimedOrder.confirmationEmailSentAt || nowIso) : null,
-    activityLog: nextActivityLog,
+    ...(nextActivityLog ? { activityLog: nextActivityLog } : {}),
     updatedAt: finalCompletedIso
   };
 
-  if (db) {
+  if (orderRef) {
     try {
-      await db.collection("orders").doc(orderId).set(sanitizeForFirestore(postSendUpdates), { merge: true });
+      await orderRef.update(sanitizeForFirestore(postSendUpdates));
     } catch (uErr: any) {
       console.warn(`[Order Confirmation Post-Send Update Notice for #${orderId}]:`, uErr.message);
     }
@@ -6127,6 +6065,17 @@ export async function sendOrderConfirmationEmailOnce(params: {
     ...(sendSucceeded ? {} : { error: lastSendError || "Confirmation email delivery failed" }),
     order: finalOrderRecord
   };
+}
+
+/**
+ * The customer's confirmation of a payment: one email for each order, however often it is asked for. It fails when the
+ * records didn't take it twice in a row. `customerEmail`: an address for an order that has none.
+ */
+async function confirmPayment(orderId: string, paymentId: string, customerEmail?: string): Promise<void> {
+  const send = () => sendOrderConfirmationEmailOnce({ orderId, paymentId, trigger: "auto", customerEmail });
+  const first = await send();
+  const { reason, error } = first.reason === "transaction_error" ? await send() : first;
+  if (reason === "transaction_error") throw new Error(error);
 }
 
 // Manual Admin Resend Confirmation Endpoint (Protected by requireAdminAuth + 24h Rate Limit + Audit Log)
@@ -6392,11 +6341,10 @@ function sells(kind: WebsiteOrder, readSale: ReadSale) {
 
 /** An order from the website that is saved. What follows can't undo it, and nobody waits long for it. */
 async function afterWebsiteOrder(kind: WebsiteOrder, { order, sold, isNew }: { order: any; sold: SoldBag[]; isNew: boolean }): Promise<void> {
-  const email = () => sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: order.paymentId, trigger: "auto" });
   await within(12_000, Promise.allSettled([
     followSale(order, sold),
     // One email and one notice, however often the order is sent
-    email().then((first) => (first.reason === "transaction_error" ? email() : first)),
+    confirmPayment(order.id, order.paymentId),
     notifyStudioOfNewOrder({ ...order, kind: ORDER_KINDS[kind] }),
     isNew ? recordDiscountUse(order.discountCode, order.id) : null,
     isNew && kind === "custom"
@@ -6411,6 +6359,20 @@ async function afterWebsiteOrder(kind: WebsiteOrder, { order, sold, isNew }: { o
           timestamp: order.createdAt
         })
       : null
+  ]));
+}
+
+/** A sale in Square that is saved. What follows can't undo it, but it fails when the customer's email has to be sent again. */
+async function afterSquareSale({ order, sold, isNew }: { order: any; sold: SoldBag[]; isNew: boolean }, email: string): Promise<void> {
+  const kind = saleKind(order);
+  // What was rung up in Square has a list of its bags, and a stand-in for the customer's name
+  const names = order.items ? { bagName: lineNames(order), customerName: customerRealName(order) } : {};
+  await within(12_000, Promise.all([
+    followSale(order, sold),
+    // Nobody is written to at an address that the studio typed in later
+    email && confirmPayment(order.id, order.paymentId),
+    kind && notifyStudioOfNewOrder({ ...order, kind, ...names }),
+    isNew && recordDiscountUse(order.discountCode, order.id)
   ]));
 }
 
@@ -7554,26 +7516,6 @@ async function getSquareConfig() {
   };
 }
 
-interface RecentSquareSale {
-  id: string;
-  transactionId: string;
-  source: 'square_pos' | 'square_online' | 'manual_market_sale';
-  timestamp: string;
-  marketId?: string;
-  marketName?: string;
-  bagName: string;
-  amount: number;
-  quantity: number;
-  tenderType: string;
-  customerEmail?: string;
-  customerName?: string;
-  note?: string;
-  inventoryDeducted: boolean;
-  syncedToClient?: boolean;
-}
-
-const recentSquareSales: RecentSquareSale[] = [];
-
 // Check Square credentials status
 app.get("/api/square/status", requireAdminAuth, async (req, res) => {
   const config = await getSquareConfig();
@@ -7593,8 +7535,7 @@ app.get("/api/square/status", requireAdminAuth, async (req, res) => {
     locationId: config.locationId || '',
     environment: config.env,
     hasWebhookKey: Boolean(config.webhookKey),
-    webhookUrl,
-    recentSalesCount: recentSquareSales.length
+    webhookUrl
   });
 });
 
@@ -7647,334 +7588,134 @@ app.get('/api/square/test-connection', requireAdminAuth, async (req, res) => {
   }
 });
 
-// Firestore DB instance for atomic inventory operations (declared at top of file)
-// (Background order receipt sweep removed: confirmation emails are sent strictly once from payment-success handlers)
+const A_MINUTE = 60_000;
+const A_DAY = 24 * 60 * A_MINUTE;
 
-// Atomic inventory decrement helper using Firestore transactions and local state sync
-async function atomicDecrementBagStock(bagId: string, transactionId: string, orderDetails?: any): Promise<{ success: boolean; decremented: boolean; currentStock?: number; error?: string }> {
-  const db = getFirestoreInstance();
-  const storedDb = await getStoredDatabase();
-  
-  if (!storedDb.processedSquareTransactions) {
-    storedDb.processedSquareTransactions = [];
+/** Where the records keep the order that a payment in Square is for. Null when it is for none of them. */
+async function orderPaidFor(db: FirebaseFirestore.Firestore, named: string, squareOrderId: unknown): Promise<FirebaseFirestore.DocumentSnapshot | null> {
+  const found = await orderRecord(db, named);
+  if (found || !squareOrderId) return found;
+  for (const field of ["balanceSquareOrderId", "squareOrderId"]) {
+    const { docs } = await db.collection("orders").where(field, "==", squareOrderId).get();
+    if (docs.length) return docs[0];
   }
-  
-  // Strict idempotency: ensure transaction is never processed more than once
-  if (storedDb.processedSquareTransactions.includes(transactionId)) {
-    console.log(`[Inventory Lock] Transaction ${transactionId} was already processed. Skipping duplicate decrement.`);
-    return { success: true, decremented: false };
-  }
-
-  let finalStock = -1;
-  let countedBefore = false;
-
-  // 1. Atomic Firestore transaction: Lock and decrement stock, abort if stock <= 0. When it can't be saved this fails
-  // before anything is written down here, or Square's next notice of the payment would be taken for a repeat.
-  if (db && bagId) {
-    const bagRef = db.collection("materials").doc(bagId);
-    const txRef = db.collection("squareTransactions").doc(transactionId);
-
-    await db.runTransaction(async (transaction: any) => {
-      // Square repeats a notice it got no answer to, and by then this server may have started afresh.
-      const [bagSnap, txSnap] = await Promise.all([transaction.get(bagRef), transaction.get(txRef)]);
-      countedBefore = txSnap.exists;
-      if (countedBefore) return;
-      if (!bagSnap.exists) {
-        console.warn(`[Firestore Transaction] Bag document ${bagId} not found in materials collection.`);
-        return;
-      }
-      const data = bagSnap.data();
-      const currentStock = readyMadePieceStock(data);
-      if (currentStock <= 0) {
-        console.warn(`[Firestore Transaction] Bag ${bagId} stock is ${currentStock}. Aborting decrement to prevent overselling.`);
-        finalStock = 0;
-        return;
-      }
-      finalStock = currentStock - 1;
-      const soldUpdate: Record<string, any> = {
-        stock: finalStock,
-        Current_Stock: finalStock,
-        current_stock: finalStock,
-        checkoutHold: FieldValue.delete(),
-        updatedAt: new Date().toISOString()
-      };
-      if (finalStock === 0) soldUpdate.status = "Sold";
-      transaction.update(bagRef, soldUpdate);
-      transaction.set(txRef, {
-        id: transactionId,
-        bagId,
-        bagName: data.name || orderDetails?.bagName || "Ready-Made Bag",
-        processedAt: new Date().toISOString(),
-        inventoryDecremented: true
-      });
-    });
-    if (!countedBefore) console.log(`[Firestore Transaction] Successfully decremented stock for ${bagId} to ${finalStock}.`);
-  }
-  if (countedBefore) return { success: true, decremented: false };
-
-  // 2. Synchronize local database.json storage
-  try {
-    const latestDb = await getStoredDatabase();
-    if (!latestDb.processedSquareTransactions) {
-      latestDb.processedSquareTransactions = [];
-    }
-    latestDb.processedSquareTransactions.push(transactionId);
-
-    // Update material in database.json
-    if (Array.isArray(latestDb.materials)) {
-      const idx = latestDb.materials.findIndex((m: any) => m.id === bagId || (bagId && String(m.id).toLowerCase() === String(bagId).toLowerCase()));
-      if (idx !== -1) {
-        const cur = Number(latestDb.materials[idx].stock) || 0;
-        latestDb.materials[idx].stock = Math.max(0, cur - 1);
-        if (finalStock === -1) finalStock = latestDb.materials[idx].stock;
-      }
-    }
-
-    // Append order record to local database
-    if (orderDetails) {
-      if (!Array.isArray(latestDb.orders)) latestDb.orders = [];
-      latestDb.orders.unshift({
-        id: orderDetails.id || `order_sq_${Date.now()}`,
-        recipeId: bagId,
-        status: "Placed",
-        customerName: orderDetails.customerName || "Square Online Customer",
-        customerContact: orderDetails.customerEmail || orderDetails.customerPhone || "Square Checkout",
-        customerEmail: orderDetails.customerEmail,
-        shippingAddress: orderDetails.shippingAddress,
-        yarnColorName: orderDetails.yarnColor || "As Shown",
-        notes: orderDetails.isGift
-          ? `Gift${orderDetails.giftNote ? ` - note: "${orderDetails.giftNote}"` : ""}. Square Payment Captured (Tx: ${transactionId})`
-          : `Square Payment Captured (Tx: ${transactionId})`,
-        isGift: Boolean(orderDetails.isGift),
-        giftNote: orderDetails.giftNote || "",
-        customPrice: orderDetails.amount,
-        source: "online",
-        deliveryMethod: orderDetails.deliveryMethod || "shipping",
-        shippingFee: orderDetails.shippingFee || 0,
-        createdAt: new Date().toISOString()
-      });
-    }
-
-    saveStoredDatabase(latestDb);
-  } catch (err: any) {
-    console.error(`[Local DB Sync Error]`, err.message);
-  }
-
-  return { success: true, decremented: true, currentStock: finalStock };
+  return null;
 }
 
-// Create Square Online Checkout Link (Square Orders & Payment Links API - Admin Protected)
-app.post('/api/square/create-checkout-link', requireAdminAuth, async (req, res) => {
-  let claimedBagId = "";
-  let claimedSession = "";
-  try {
-    const {
-      items,
-      bagId,
-      bagName,
-      unitPrice,
-      shippingFee,
-      deliveryMethod,
-      customerName,
-      customerEmail,
-      customerPhone,
-      shippingAddress,
-      successUrl,
-      cancelUrl
-    } = req.body;
-
-    const config = await getSquareConfig();
-    const db = getFirestoreInstance();
-
-    if (!items || !items.length) {
-      return res.status(400).json({ error: 'Items array is required' });
-    }
-
-    // Production Hardening: Require active Square configuration
-    if (!config.isConfigured || !config.accessToken) {
-      return res.status(503).json({
-        error: 'Square payment gateway is not configured. Please add your Square Access Token and Location ID in settings.'
-      });
-    }
-
-    const firstItem = items[0];
-    const resolvedBagId = bagId || firstItem.bagId || firstItem.id || '';
-    const resolvedBagName = bagName || firstItem.name || 'Hook & Chain Handcrafted Bag';
-    const resolvedUnitPrice = Number(unitPrice ?? firstItem.unitPrice ?? firstItem.price ?? 80);
-    const adminShippingFee = 0;
-    const resolvedShippingFee = 0;
-    const resolvedAmountInCents = Math.round(resolvedUnitPrice * 100);
-
-    const idempotencyKey = `hc_sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const origin = req.headers.origin || 'http://localhost:3000';
-    const returnUrl = successUrl || `${origin}/#ready-made?status=order_confirmed&order_id={CHECKOUT_ORDER_ID}`;
-
-    const lineItems: any[] = [
-      {
-        name: resolvedBagName,
-        quantity: "1",
-        base_price_money: {
-          amount: resolvedAmountInCents,
-          currency: "USD"
-        },
-        note: resolvedBagId ? `Item ID: ${resolvedBagId}` : undefined
-      }
-    ];
-
-    if (resolvedShippingFee > 0 && deliveryMethod === 'shipping') {
-      lineItems.push({
-        name: "Flat Rate Insured Shipping",
-        quantity: "1",
-        base_price_money: {
-          amount: Math.round(resolvedShippingFee * 100),
-          currency: "USD"
-        }
-      });
-    }
-
-    const rawMetadata: Record<string, any> = {
-      bagId: resolvedBagId,
-      bagName: resolvedBagName,
-      deliveryMethod: deliveryMethod || 'shipping',
-      shippingFee: String(resolvedShippingFee),
-      customerName: customerName ? String(customerName).trim() : undefined,
-      customerEmail: customerEmail ? String(customerEmail).trim() : undefined,
-      customerPhone: customerPhone ? String(customerPhone).trim() : undefined,
-      shippingAddress: shippingAddress ? String(shippingAddress).trim() : (deliveryMethod === 'pickup' ? 'Dallas Studio (75219)' : undefined),
-      source: 'ready_made_storefront'
-    };
-
-    const orderMetadata: Record<string, string> = {};
-    for (const [key, val] of Object.entries(rawMetadata)) {
-      if (val !== undefined && val !== null && String(val).trim().length > 0) {
-        orderMetadata[key] = String(val).trim().substring(0, 255);
-      }
-    }
-
-    const payload: any = {
-      idempotency_key: idempotencyKey,
-      order: {
-        location_id: config.locationId,
-        line_items: lineItems,
-        metadata: orderMetadata
-      },
-      checkout_options: {
-        allow_tipping: false,
-        enable_coupon: false,
-        enable_loyalty: false,
-        accepted_payment_methods: {
-          apple_pay: true,
-          google_pay: true,
-          cash_app_pay: true,
-          afterpay_clearpay: true
-        },
-        redirect_url: returnUrl
-      },
-      payment_note: `Hook & Chain - ${resolvedBagName}`
-    };
-
-    const trimmedEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
-    if (trimmedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      payload.pre_populated_data = {
-        buyer_email: trimmedEmail
-      };
-      if (customerPhone) {
-        const cleanedPhone = String(customerPhone).replace(/[^\d+]/g, '');
-        let e164Phone = cleanedPhone;
-        if (!cleanedPhone.startsWith('+')) {
-          if (cleanedPhone.length === 10) e164Phone = `+1${cleanedPhone}`;
-          else if (cleanedPhone.length === 11 && cleanedPhone.startsWith('1')) e164Phone = `+${cleanedPhone}`;
-        }
-        if (/^\+[1-9]\d{9,14}$/.test(e164Phone) && !e164Phone.includes('555')) {
-          payload.pre_populated_data.buyer_phone_number = e164Phone;
-        }
-      }
-    }
-
-    if (resolvedBagId && db) {
-      try {
-        await claimCheckoutHold(db, String(resolvedBagId), idempotencyKey, "payment_link");
-        claimedBagId = String(resolvedBagId);
-        claimedSession = idempotencyKey;
-      } catch (holdErr: any) {
-        return res.status(409).json({ error: holdErr?.message || CHECKOUT_HOLD_MESSAGE });
-      }
-    }
-
-    let response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
-      method: 'POST',
-      headers: {
-        'Square-Version': '2024-05-15',
-        'Authorization': `Bearer ${config.accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
+/** Puts a payment from Square on the order it is for, once. `isBalance`: it was asked for as the rest of the price. */
+async function addSquarePayment(orderId: string, payment: any, isBalance: boolean): Promise<any> {
+  const money = (amount: number) => `$${amount.toFixed(2)}`;
+  const { order } = await runStudioOrderPaymentTransaction(orderId, (existingOrder, norm) => {
+    if (norm.payments.some((before) => String(before.squarePaymentId) === payment.id)) return { updatedOrder: existingOrder };
+    const nowIso = new Date().toISOString();
+    const amount = paidAmount(payment) || norm.balanceDue;
+    const amountPaid = roundCurrency(norm.amountPaid + amount);
+    const balanceDue = Math.max(0, roundCurrency(norm.total - amountPaid));
+    const type = isBalance || (norm.total > 0 && balanceDue === 0) ? "balance" : norm.payments.length ? "other" : "deposit";
+    const entry = createActivityLogEntry({
+      action: "payment_added",
+      actor: "Square Webhook",
+      timestamp: nowIso,
+      summary: `Square payment received (${money(amount)})`,
+      oldValue: `Paid ${money(norm.amountPaid)} · Balance ${money(norm.balanceDue)}`,
+      newValue: `Paid ${money(amountPaid)} · Balance ${money(balanceDue)} (Square #${payment.id.slice(-6)})`,
+      changes: [
+        { field: "Square Payment", oldValue: "$0.00", newValue: `${money(amount)} (${type})` },
+        { field: "Total Paid", oldValue: money(norm.amountPaid), newValue: money(amountPaid) },
+        { field: "Balance Due", oldValue: money(norm.balanceDue), newValue: money(balanceDue) }
+      ]
     });
+    const added: OrderPaymentEntry = {
+      id: `pay_${payment.id}`,
+      amount,
+      date: new Date(paidAt(payment)).toISOString(),
+      method: "square",
+      squarePaymentId: payment.id,
+      type,
+      note: "Square Payment Link"
+    };
+    return { updatedOrder: { ...existingOrder, total: norm.total, payments: [...norm.payments, added], activityLog: [...norm.activityLog, entry], updatedAt: nowIso } };
+  });
+  return order;
+}
 
-    let data = await response.json();
+/**
+ * Word of a payment that one of the website's checkouts took. The checkout saves its order a moment before or after
+ * this. If the order still isn't there once Square has repeated itself for a while, the server stopped in between, and
+ * the studio gets what the payment says by email.
+ */
+async function checkWebsiteOrder(payment: any): Promise<void> {
+  const paidFor = websiteOrderOf(payment);
+  const age = Date.now() - paidAt(payment);
+  if (!paidFor || age > A_DAY) return;
+  const { id, kind } = paidFor;
+  const isThere = async () => Boolean(await readRecord("orders", id));
+  for (let waits = 0; waits < 4 && !(await isThere()); waits++) await new Promise((done) => setTimeout(done, 1_000));
+  // The studio has heard of it, so it was there and has been deleted since
+  if ((await isThere()) || (await readRecord("ownerNotices", id))) return;
+  if (age < 10 * A_MINUTE) throw new Error(`${id} is paid but not saved yet`);
+  await notifyStudioOfNewOrder(
+    { id, kind: ORDER_KINDS[kind], customerEmail: payment.buyer_email_address, amountPaid: paidAmount(payment), paymentId: payment.id, notes: payment.note },
+    "unsaved"
+  );
+}
 
-    // If Square rejects buyer_phone_number or buyer_email or any pre_populated_data field, retry immediately
-    if (!response.ok && payload.pre_populated_data) {
-      console.warn('[Square Checkout] Retrying without pre-populated customer info...', data.errors);
-      delete payload.pre_populated_data;
-      payload.idempotency_key = `${idempotencyKey}_fallback`;
-      response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
-        method: 'POST',
-        headers: {
-          'Square-Version': '2024-05-15',
-          'Authorization': `Bearer ${config.accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-      data = await response.json();
-    }
-    if (response.ok && data.payment_link?.url) {
-      if (resolvedBagId && db) {
-        await db.collection("materials").doc(String(resolvedBagId)).set({
-          checkoutHold: {
-            active: true,
-            sessionId: idempotencyKey,
-            expiresAt: checkoutHoldExpiryIso(),
-            createdAt: new Date().toISOString(),
-            source: "payment_link",
-            squarePaymentLinkId: data.payment_link.id || "",
-            squareOrderId: data.payment_link.order_id || ""
-          }
-        }, { merge: true }).catch(() => undefined);
-      }
-      let qrCodeDataUrl: string | null = null;
-      try {
-        qrCodeDataUrl = await QRCode.toDataURL(data.payment_link.url, { width: 320, margin: 1 });
-      } catch (qrErr) {
-        console.warn('QR Code generation notice:', qrErr);
-      }
-
-      return res.json({ 
-        success: true,
-        url: data.payment_link.url, 
-        orderId: data.payment_link.order_id,
-        sessionId: idempotencyKey,
-        bagId: resolvedBagId,
-        qrCode: qrCodeDataUrl
-      });
-    } else {
-      if (resolvedBagId && db) {
-        await releaseCheckoutHold(db, String(resolvedBagId), idempotencyKey).catch(() => false);
-      }
-      console.error('[Square Payment Link API Error]:', data);
-      const errMsg = data.errors?.[0]?.detail || 'Could not create Square payment link.';
-      return res.status(400).json({ error: errMsg, details: data });
-    }
-  } catch (err: any) {
-    const holdDb = getFirestoreInstance();
-    if (claimedBagId && claimedSession && holdDb) {
-      await releaseCheckoutHold(holdDb, claimedBagId, claimedSession).catch(() => false);
-    }
-    console.error('Square create-checkout-link error:', err);
-    res.status(500).json({ error: err.message || 'Internal server error creating Square link' });
+/**
+ * Word from Square that it has taken a payment. It goes on the order it is for, or becomes an order of its own. Answers
+ * that order's id, or "" when there is nothing to do. It fails when something can't be looked up or saved now.
+ */
+async function takeSquarePayment(payment: any): Promise<string> {
+  if (!moneyIsIn(payment)) return "";
+  // The website's checkouts and the register save what they charge themselves
+  if (String(payment.reference_id ?? "").startsWith(LEATHER_ORDER_PREFIX) || shopsOwnNote(payment.note)) {
+    await checkWebsiteOrder(payment);
+    return "";
   }
-});
+  const db = getFirestoreInstance();
+  if (!db) throw new Error("There are no records to save it in");
+  const square = await getSquareConfig();
+  const inSquare = payment.order_id && square.accessToken ? await orderInSquare(square, payment.order_id) : null;
+  if (isRegistersOwn(inSquare)) return "";
+  const { metadata = {}, reference_id: reference } = inSquare ?? {};
+  // The studio's links carry the order's number. The payment of one also says it in words: "Balance Payment (#ord_1)"
+  const inNote = /\(#([A-Za-z0-9_-]+)\)/.exec(payment.note)?.[1];
+  const named = String(metadata.orderId || metadata.firebaseOrderId || payment.reference_id || inNote || reference || "").trim();
+  const email = emailInSquare(payment, inSquare);
+
+  // The deposit for a held leather bag makes its order. The rest of the price goes on that order like any other payment
+  if (named.startsWith(HOLD_ORDER_PREFIX)) {
+    if (payment.status !== "COMPLETED") return "";
+    const deposit = await saveHoldDeposit(db, named, { id: payment.id, amount: paidAmount(payment), buyerEmail: email, receiptUrl: payment.receipt_url || "" });
+    // The studio has deleted it since
+    if (deposit && !deposit.order) return "";
+    if (deposit) {
+      const { id, bagName, customerName, customerEmail, amountPaid, total } = deposit.order;
+      await syncStudioOrderLocalCache(deposit.order);
+      await within(12_000, Promise.all([
+        confirmPayment(id, payment.id),
+        notifyStudioOfNewOrder({ id, kind: "Deposit for a held bag", bagName, customerName, customerEmail, amountPaid, total })
+      ]));
+      return id;
+    }
+  }
+
+  const linked = await orderPaidFor(db, named, payment.order_id);
+  if (linked) {
+    const order = await addSquarePayment(linked.id, payment, metadata.paymentType === "balance");
+    // A register pay link with a leather bag in it: the bag is sold once the link is paid.
+    if (orderMaterial(order) !== "crochet") await followLeatherSale(await markOrderLeatherSold(db, order));
+    await markPayment(db, payment.id, order.id);
+    await within(12_000, confirmPayment(order.id, payment.id, email));
+    return order.id;
+  }
+
+  // Square also sends word of old payments, such as when a fee changes. One that isn't here by then was never kept
+  if (Date.now() - paidAt(payment) > 3 * A_DAY) return "";
+  const saved = await saveSquareSale(db, payment, inSquare, readShelf);
+  if (!saved) return "";
+  await afterSquareSale(saved, email);
+  return saved.order.id;
+}
 
 // Square Webhook Handler (Receives notifications when customer completes payment)
 app.post('/api/square/webhook', async (req, res) => {
@@ -8020,499 +7761,15 @@ app.post('/api/square/webhook', async (req, res) => {
       return res.status(400).json({ error: 'Invalid webhook payload' });
     }
 
-    let parsedItemName = '';
-    let parsedAmount = 0;
-    let tenderType = 'CARD';
-    let buyerEmail = '';
-    let buyerName = '';
-    let buyerPhone = '';
-    let shippingAddress = '';
-    let deliveryMethod = '';
-    let fromShopPage = false;
-    let inPerson = false;
-    let shippingFee = 0;
-    let isGift = false;
-    let giftNote = '';
-    let discountCodeMeta = '';
-    let transactionId = `sq_webhook_${Date.now()}`;
-    let orderId = '';
-    let linkedStudioOrderId = '';
-    let paymentTypeMeta = '';
-    let bagId = '';
-    let note = '';
-    let isPaymentCompleted = false;
-    let paymentStatus = '';
-    const takenByTheShop = { success: true, processed: false, message: 'Saved where the payment was taken' };
-
-    if (event.type === 'payment.updated' || event.type === 'payment.created') {
-      const payment = event.data?.object?.payment || event.data?.object;
-      if (payment) {
-        // The leather checkout saves its own order and email, so its payments are done already.
-        if (String(payment.reference_id || '').startsWith(LEATHER_ORDER_PREFIX)) {
-          return res.json({ success: true, processed: false, message: 'Handled by the leather checkout' });
-        }
-        if (shopsOwnNote(payment.note)) return res.json(takenByTheShop);
-        inPerson = payment.application_details?.square_product === 'SQUARE_POS';
-        transactionId = payment.id || transactionId;
-        orderId = payment.order_id || '';
-        if (payment.reference_id) {
-          linkedStudioOrderId = String(payment.reference_id).trim();
-        }
-        parsedAmount = (payment.amount_money?.amount || 0) / 100;
-        tenderType = payment.source_type || 'CARD';
-        buyerEmail = payment.buyer_email_address || '';
-        note = payment.note || '';
-        if (note) {
-          parsedItemName = note;
-          const matchOrderNote = note.match(/\(#([A-Za-z0-9_-]+)\)/);
-          if (matchOrderNote && matchOrderNote[1] && !linkedStudioOrderId) {
-            linkedStudioOrderId = matchOrderNote[1];
-          }
-        }
-        // Check if payment was successfully completed
-        paymentStatus = String(payment.status || '');
-        if (payment.status === 'COMPLETED' || payment.status === 'APPROVED') {
-          isPaymentCompleted = true;
-        }
-      }
-    } else if (event.type.includes('order')) {
-      const order = event.data?.object?.order_fulfillment_updated?.order || event.data?.object?.order;
-      if (order) {
-        orderId = order.id || '';
-        transactionId = order.id || transactionId;
-        if (order.reference_id) {
-          linkedStudioOrderId = String(order.reference_id).trim();
-        }
-        if (order.metadata?.orderId || order.metadata?.firebaseOrderId) {
-          linkedStudioOrderId = String(order.metadata.orderId || order.metadata.firebaseOrderId).trim();
-        }
-        if (order.metadata?.paymentType) {
-          paymentTypeMeta = String(order.metadata.paymentType).trim();
-        }
-        parsedAmount = (order.total_money?.amount || 0) / 100;
-        isPaymentCompleted = true;
-        const lineItem = order.line_items?.[0];
-        if (lineItem) {
-          parsedItemName = lineItem.name || parsedItemName;
-        }
-        if (order.metadata?.bagId) {
-          bagId = order.metadata.bagId;
-        }
-      }
-    }
-
-    // If orderId is available and Square config is active, fetch full order to retrieve bagId and metadata
-    const config = await getSquareConfig();
-    if (orderId && config.accessToken) {
-      try {
-        const orderResp = await fetch(`${config.baseUrl}/v2/orders/${orderId}`, {
-          headers: {
-            'Square-Version': '2024-05-15',
-            'Authorization': `Bearer ${config.accessToken}`,
-            'Content-Type': 'application/json'
-          }
-        });
-        if (orderResp.ok) {
-          const orderData = await orderResp.json();
-          const ord = orderData.order;
-          // Square may keep the register's note on the sale's line instead of on the payment.
-          if (ord?.line_items?.some((line: any) => shopsOwnNote(line?.note) || shopsOwnNote(line?.name))) {
-            return res.json(takenByTheShop);
-          }
-          if (ord) {
-            if (ord.reference_id && !linkedStudioOrderId) {
-              linkedStudioOrderId = String(ord.reference_id).trim();
-            }
-            if (ord.metadata?.orderId || ord.metadata?.firebaseOrderId) {
-              linkedStudioOrderId = String(ord.metadata.orderId || ord.metadata.firebaseOrderId).trim();
-            }
-            if (ord.metadata?.paymentType) {
-              paymentTypeMeta = String(ord.metadata.paymentType).trim();
-            }
-            if (ord.metadata?.bagId) {
-              bagId = ord.metadata.bagId;
-              fromShopPage = true;
-            }
-            if (ord.metadata?.bagName) parsedItemName = ord.metadata.bagName;
-            if (ord.metadata?.customerName) buyerName = ord.metadata.customerName;
-            if (ord.metadata?.customerEmail) buyerEmail = ord.metadata.customerEmail;
-            if (ord.metadata?.customerPhone) buyerPhone = ord.metadata.customerPhone;
-            if (ord.metadata?.shippingAddress) shippingAddress = ord.metadata.shippingAddress;
-            if (ord.metadata?.deliveryMethod) deliveryMethod = ord.metadata.deliveryMethod;
-            if (ord.metadata?.shippingFee) shippingFee = Number(ord.metadata.shippingFee) || 0;
-            if (ord.metadata?.discountCode) discountCodeMeta = String(ord.metadata.discountCode);
-            if (ord.metadata?.giftNote) {
-              isGift = true;
-              const note = cleanGiftNote(ord.metadata.giftNote);
-              giftNote = note === '(gift, no note)' ? '' : note;
-            }
-            if (ord.line_items?.[0]?.name && !ord.metadata?.bagName) {
-              parsedItemName = ord.line_items[0].name;
-            }
-            if (!parsedAmount && ord.total_money?.amount) {
-              parsedAmount = ord.total_money.amount / 100;
-            }
-          }
-        }
-      } catch (fetchErr: any) {
-        console.warn('[Square Webhook] Could not fetch order metadata from Square:', fetchErr.message);
-      }
-    }
-
-    // The deposit for a held leather bag: its order is made now. The rest of its price is added to that order below.
-    if (linkedStudioOrderId.startsWith(HOLD_ORDER_PREFIX) && event.type.startsWith('payment.')) {
-      if (paymentStatus !== 'COMPLETED') return res.json({ success: true, processed: false, message: 'Not paid yet' });
-      const holdDb = getFirestoreInstance();
-      if (!holdDb) return res.status(503).json({ error: 'The deposit could not be saved yet' });
-      const payment = event.data?.object?.payment || event.data?.object;
-      const saved = await saveHoldDeposit(holdDb, linkedStudioOrderId, {
-        id: transactionId,
-        amount: parsedAmount,
-        buyerEmail,
-        receiptUrl: String(payment?.receipt_url || '')
-      });
-      if (saved) {
-        const { order } = saved;
-        if (order) {
-          publicLeatherCache = null;
-          await syncStudioOrderLocalCache(order);
-          const mailed = await sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: transactionId, trigger: 'auto', fallbackOrderData: order });
-          if (mailed.reason === 'transaction_error') throw new Error(mailed.error);
-          void notifyStudioOfNewOrder({
-            id: order.id,
-            kind: 'Deposit for a held bag',
-            bagName: order.bagName,
-            customerName: order.customerName,
-            customerEmail: order.customerEmail,
-            amountPaid: order.amountPaid,
-            total: order.total
-          });
-        }
-        return res.json({ success: true, processed: Boolean(order), orderId: linkedStudioOrderId });
-      }
-    }
-
-    // If linkedStudioOrderId is still not resolved, check if any studio order has balanceSquareOrderId === orderId
-    let matchedStudioOrder: any = null;
-    if (linkedStudioOrderId) {
-      matchedStudioOrder = await findStudioOrderById(linkedStudioOrderId);
-    }
-    if (!matchedStudioOrder && orderId) {
-      const db = getFirestoreInstance();
-      if (db) {
-        const allSnap = await db.collection("orders").get();
-        allSnap.forEach((d: any) => {
-          const data = d.data();
-          if (
-            String(data.balanceSquareOrderId || "") === String(orderId) ||
-            String(data.squareOrderId || "") === String(orderId)
-          ) {
-            matchedStudioOrder = { id: d.id, ...data };
-            linkedStudioOrderId = d.id;
-          }
-        });
-      }
-      if (!matchedStudioOrder) {
-        const storedDb = await getStoredDatabase();
-        if (Array.isArray(storedDb.orders)) {
-          const found = storedDb.orders.find(
-            (o: any) =>
-              String(o.balanceSquareOrderId || "") === String(orderId) ||
-              String(o.squareOrderId || "") === String(orderId)
-          );
-          if (found) {
-            matchedStudioOrder = found;
-            linkedStudioOrderId = String(found.id || found.orderId);
-          }
-        }
-      }
-    }
-
-    // Check duplicate transaction
-    const existingSale = recentSquareSales.find(s => s.transactionId === transactionId);
-    if (existingSale) {
-      console.log(`[Square Webhook] Duplicate transaction ${transactionId} ignored.`);
-      return res.json({ success: true, processed: false, message: 'Duplicate transaction ignored' });
-    }
-
-    // If payment belongs to an existing studio order (e.g. balance payment link or remote invoice), append payment & update paymentStatus in the same Firestore transaction
-    let updatedStudioOrder: any = null;
-    if (isPaymentCompleted && matchedStudioOrder) {
-      const targetOrderId = String(matchedStudioOrder.id || matchedStudioOrder.orderId || linkedStudioOrderId);
-      const { order: txOrder } = await runStudioOrderPaymentTransaction(
-        targetOrderId,
-        (existingOrder, norm) => {
-          const alreadyRecorded = norm.payments.some(
-            (p) => p.squarePaymentId && String(p.squarePaymentId) === String(transactionId)
-          );
-          const effectivePaidAmount = roundCurrency(parsedAmount > 0 ? parsedAmount : norm.balanceDue);
-          const paymentType: "deposit" | "balance" | "other" =
-            paymentTypeMeta === "balance" ||
-            (norm.total > 0 && norm.amountPaid + effectivePaidAmount >= norm.total - 0.009)
-              ? "balance"
-              : norm.payments.length === 0
-              ? "deposit"
-              : "other";
-
-          const nextPayments: OrderPaymentEntry[] = alreadyRecorded
-            ? norm.payments
-            : [
-                ...norm.payments,
-                {
-                  id: `pay_${transactionId}`,
-                  amount: effectivePaidAmount,
-                  date: new Date().toISOString(),
-                  method: "square",
-                  squarePaymentId: transactionId,
-                  type: paymentType,
-                  note: "Square Payment Link"
-                }
-              ];
-
-          const nowIso = new Date().toISOString();
-          const newAmountPaid = roundCurrency(
-            nextPayments.reduce((sum, p) => sum + roundCurrency(Number(p.amount)), 0)
-          );
-          const newBalanceDue = Math.max(0, roundCurrency(norm.total - newAmountPaid));
-
-          const nextActivityLog = alreadyRecorded
-            ? norm.activityLog
-            : [
-                ...norm.activityLog,
-                createActivityLogEntry({
-                  action: "payment_added",
-                  actor: "Square Webhook",
-                  timestamp: nowIso,
-                  summary: `Square payment received ($${effectivePaidAmount.toFixed(2)})`,
-                  oldValue: `Paid $${norm.amountPaid.toFixed(2)} · Balance $${norm.balanceDue.toFixed(2)}`,
-                  newValue: `Paid $${newAmountPaid.toFixed(2)} · Balance $${newBalanceDue.toFixed(2)} (Square #${transactionId.slice(-6)})`,
-                  changes: [
-                    {
-                      field: "Square Payment",
-                      oldValue: "$0.00",
-                      newValue: `$${effectivePaidAmount.toFixed(2)} (${paymentType})`
-                    },
-                    {
-                      field: "Total Paid",
-                      oldValue: `$${norm.amountPaid.toFixed(2)}`,
-                      newValue: `$${newAmountPaid.toFixed(2)}`
-                    },
-                    {
-                      field: "Balance Due",
-                      oldValue: `$${norm.balanceDue.toFixed(2)}`,
-                      newValue: `$${newBalanceDue.toFixed(2)}`
-                    }
-                  ]
-                })
-              ];
-
-          const nextOrder = applyOrderPaymentFields({
-            ...existingOrder,
-            total: norm.total,
-            payments: nextPayments,
-            activityLog: nextActivityLog,
-            updatedAt: nowIso
-          });
-
-          return { updatedOrder: nextOrder };
-        }
-      );
-      updatedStudioOrder = txOrder;
-      // A register pay link with a leather bag in it: the bag is sold once the link is paid.
-      const leatherDb = orderMaterial(txOrder) === "crochet" ? null : getFirestoreInstance();
-      if (leatherDb) await followLeatherSale(await markOrderLeatherSold(leatherDb, txOrder));
-      console.log(
-        `[Square Webhook] Updated order ${updatedStudioOrder.id}: amountPaid=$${updatedStudioOrder.amountPaid}, balanceDue=$${updatedStudioOrder.balanceDue}, paymentStatus=${updatedStudioOrder.paymentStatus}`
-      );
-    }
-
-    // If bagId is still not found and this is NOT an existing order balance payment, search local database materials by matching name
-    if (!bagId && !matchedStudioOrder && parsedItemName) {
-      const storedDb = await getStoredDatabase();
-      const cleanName = parsedItemName.replace(/Hook & Chain\s*-\s*/i, '').trim().toLowerCase();
-      const matchedMaterial = storedDb.materials?.find((m: any) => 
-        m.name && (m.name.toLowerCase() === cleanName || cleanName.includes(m.name.toLowerCase()))
-      );
-      if (matchedMaterial) {
-        bagId = matchedMaterial.id;
-      }
-    }
-
-    if (bagId && (paymentStatus === 'CANCELED' || paymentStatus === 'FAILED')) {
-      const holdDb = getFirestoreInstance();
-      if (holdDb) {
-        await releaseCheckoutHold(holdDb, bagId).catch(() => false);
-      }
-    }
-
-    // Only decrement inventory if payment was completed/confirmed AND not a balance payment on an already-created order
-    let decrementResult: { success: boolean; decremented: boolean; currentStock?: number; error?: string } = { success: true, decremented: false, currentStock: -1 };
-    if (isPaymentCompleted) {
-      const webhookOrderId = updatedStudioOrder?.id || linkedStudioOrderId || `sq_order_${transactionId}`;
-      // Taken in Square alone: nobody has asked about delivery, and in the Square app the customer has the bag.
-      const inSquareAlone = !matchedStudioOrder && !fromShopPage;
-      const soldInPerson = inSquareAlone && inPerson;
-      if (!matchedStudioOrder && bagId) {
-        console.log(`[Square Webhook] Confirmed payment for transaction ${transactionId}. Initiating atomic inventory lock on bag ${bagId}...`);
-        decrementResult = await atomicDecrementBagStock(bagId, transactionId, {
-          id: webhookOrderId,
-          bagName: parsedItemName,
-          amount: parsedAmount,
-          customerName: buyerName || 'Square Customer',
-          customerEmail: buyerEmail,
-          customerPhone: buyerPhone,
-          shippingAddress: shippingAddress,
-          deliveryMethod: deliveryMethod,
-          shippingFee: shippingFee,
-          isGift,
-          giftNote
-        });
-        if (decrementResult.decremented) {
-          if (discountCodeMeta) void recordDiscountUse(discountCodeMeta, webhookOrderId);
-          void notifyStudioOfNewOrder({
-            id: webhookOrderId,
-            kind: "Ready-made",
-            bagName: parsedItemName,
-            customerName: buyerName,
-            customerEmail: buyerEmail,
-            customerPhone: buyerPhone,
-            deliveryMethod,
-            shippingAddress,
-            inPerson: soldInPerson,
-            amountPaid: parsedAmount,
-            total: parsedAmount,
-            isGift,
-            giftNote
-          });
-        }
-      }
-
-      // Single idempotent order confirmation email on confirmed payment
-      const targetEmail = (buyerEmail || matchedStudioOrder?.customerEmail || '').trim();
-      if (targetEmail && targetEmail.includes('@')) {
-        const mailed = await sendOrderConfirmationEmailOnce({
-          orderId: webhookOrderId,
-          paymentId: transactionId,
-          trigger: 'auto',
-          fallbackOrderData: {
-            id: webhookOrderId,
-            orderId: webhookOrderId,
-            paymentId: transactionId,
-            bagId,
-            bagName: parsedItemName,
-            amountPaid: parsedAmount,
-            total: updatedStudioOrder?.total || parsedAmount,
-            customerName: buyerName || matchedStudioOrder?.customerName || 'Valued Patron',
-            customerEmail: targetEmail,
-            customerPhone: buyerPhone || matchedStudioOrder?.customerPhone || '',
-            shippingAddress: shippingAddress || matchedStudioOrder?.shippingAddress || '',
-            deliveryMethod: deliveryMethod || matchedStudioOrder?.deliveryMethod || '',
-            ...(inSquareAlone ? { origin: 'Square' } : {}),
-            ...(soldInPerson ? { inPerson: true } : {}),
-            isGift,
-            giftNote,
-            giftFee: isGift ? GIFT_FEE : 0,
-            // "Paid & Complete" means delivered or picked up, so any other new payment is "Paid In Full".
-            status: soldInPerson ? 'Paid & Complete' : 'Paid In Full',
-            createdAt: new Date().toISOString()
-          }
-        });
-        // This is also where a sale from the shop's own page gets its order
-        if (mailed.reason === 'transaction_error') throw new Error(mailed.error);
-      }
-    }
-
-    const newSale: RecentSquareSale = {
-      id: `sale_${Date.now()}`,
-      transactionId,
-      source: 'square_pos',
-      timestamp: new Date().toISOString(),
-      bagName: parsedItemName,
-      amount: parsedAmount || 95,
-      quantity: 1,
-      tenderType,
-      customerEmail: buyerEmail || matchedStudioOrder?.customerEmail || '',
-      customerName: buyerName || matchedStudioOrder?.customerName || 'Square Customer',
-      note: note || `Square Checkout Transaction: ${transactionId}`,
-      inventoryDeducted: decrementResult.decremented,
-      syncedToClient: false
-    };
-
-    // Only once it went through: otherwise the notice that it did would be taken for a repeat of an earlier one.
-    if (isPaymentCompleted) recentSquareSales.unshift(newSale);
-    if (recentSquareSales.length > 50) recentSquareSales.pop();
-
-    res.json({
-      success: true,
-      processed: true,
-      orderId: updatedStudioOrder?.id || linkedStudioOrderId || undefined,
-      orderPaymentStatus: updatedStudioOrder?.paymentStatus || undefined,
-      orderBalanceDue: updatedStudioOrder?.balanceDue ?? undefined,
-      order: updatedStudioOrder || undefined,
-      inventoryDecremented: decrementResult.decremented,
-      currentStock: decrementResult.currentStock,
-      message: `Square transaction processed. Inventory status: ${decrementResult.decremented ? 'Decremented atomically' : 'Unchanged'}.`,
-      sale: newSale
-    });
+    // A notice about an order says no more than that it has changed, so only payments count
+    const payment = event.data?.object?.payment;
+    const orderId = payment?.id ? await takeSquarePayment(payment) : "";
+    res.json({ success: true, processed: Boolean(orderId), ...(orderId ? { orderId } : {}) });
   } catch (err: any) {
-    // Square sends a notice again until it is taken, so what couldn't be saved now is saved then
-    console.error('Square Webhook Processing Error:', err);
-    res.status(500).json({ error: err.message });
+    // Square sends a notice again until it is taken, for a day, so what couldn't be saved now is saved then
+    console.error('[Square Webhook] A notice was not taken:', err?.message || err);
+    res.status(500).json({ error: "This notice couldn't be taken yet. Send it again." });
   }
-});
-
-// Acknowledge sale synced to client UI
-app.post('/api/square/ack-sale', requireAdminAuth, (req, res) => {
-  const { id } = req.body;
-  if (!id) return res.status(400).json({ error: 'id is required' });
-  const sale = recentSquareSales.find(s => s.id === id);
-  if (sale) {
-    sale.syncedToClient = true;
-  }
-  res.json({ success: true, id });
-});
-
-// Purge any test sales from memory
-app.post('/api/square/clean-test-sales', requireAdminAuth, (req, res) => {
-  const initialCount = recentSquareSales.length;
-  for (let i = recentSquareSales.length - 1; i >= 0; i--) {
-    const s = recentSquareSales[i];
-    const txLower = (s.transactionId || '').toLowerCase();
-    const idLower = (s.id || '').toLowerCase();
-    const custLower = (s.customerName || '').toLowerCase();
-    if (txLower.includes('test') || idLower.includes('sim_') || custLower.includes('test') || txLower.includes('998') || txLower.includes('771')) {
-      recentSquareSales.splice(i, 1);
-    }
-  }
-  res.json({ 
-    success: true, 
-    removed: initialCount - recentSquareSales.length, 
-    remaining: recentSquareSales.length 
-  });
-});
-
-// Delete specific sale by ID
-app.delete('/api/square/recent-sales/:id', requireAdminAuth, (req, res) => {
-  const { id } = req.params;
-  const idx = recentSquareSales.findIndex(s => s.id === id || s.transactionId === id);
-  if (idx !== -1) {
-    recentSquareSales.splice(idx, 1);
-    return res.json({ success: true, message: `Sale ${id} deleted` });
-  }
-  res.status(404).json({ error: 'Sale not found' });
-});
-
-// Get recent Square market sales
-app.get('/api/square/recent-sales', requireAdminAuth, (req, res) => {
-  res.json({
-    sales: recentSquareSales
-  });
-});
-
-// Clear sales history
-app.delete('/api/square/recent-sales', requireAdminAuth, (req, res) => {
-  recentSquareSales.length = 0;
-  res.json({ success: true, message: 'Recent sales cleared' });
 });
 
 async function startServer() {
@@ -8614,6 +7871,12 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, sells("custom", cust
 // Ready-made bags
 // ==========================================
 
+/** What a bag comes to on the website: its price, less the customer's code, with gift wrap. */
+async function amountDue(form: any, price: number, buyer: any) {
+  const discount = await discountOn(form, price, buyer.customerEmail);
+  return { discount, total: roundCurrency(price - (discount.discountAmount ?? 0) + buyer.giftFee) };
+}
+
 /** A bag from the shelf: it is kept while the card is charged, and taken off with the order. */
 const readyMadeSale: ReadSale = (form, id, db) => {
   const { buyer, problem } = readDelivery(form, "Boutique Patron");
@@ -8624,9 +7887,7 @@ const readyMadeSale: ReadSale = (form, id, db) => {
     keep: async () => {
       const { bag } = await claimCheckoutHold(db, bagId, id, "card_checkout");
       const bagName = withoutThe(bag.name) || "Crochet bag";
-      const price = extractBagPrice(bag);
-      const discount = await discountOn(form, price, buyer.customerEmail);
-      const total = roundCurrency(price - (discount.discountAmount ?? 0) + buyer.giftFee);
+      const { discount, total } = await amountDue(form, extractBagPrice(bag), buyer);
       return { order: { source: "online_boutique", bagId, bagName, ...discount }, total, due: total, note: `${SQUARE_NOTE.readyMade} ${bagName} (${buyer.customerName})` };
     },
     letGo: () => releaseCheckoutHold(db, bagId, id),
@@ -8738,8 +7999,7 @@ const madeAgainSale: ReadSale = (form) => {
       const bagName = withoutThe(bag.name) || "Crochet bag";
       const price = extractBagPrice(bag);
       if (!price) throw new ForCustomer(`${bagName} doesn’t have a price yet. Message us and we’ll help.`, 409);
-      const discount = await discountOn(form, price, buyer.customerEmail);
-      const total = roundCurrency(price - (discount.discountAmount ?? 0) + buyer.giftFee);
+      const { discount, total } = await amountDue(form, price, buyer);
       const colour = String(bag.colorway || bag.color || "").trim();
       return {
         order: {
@@ -8767,130 +8027,64 @@ const madeAgainSale: ReadSale = (form) => {
 
 app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, sells("again", madeAgainSale));
 
+// Square's own page, for a customer whose browser can't load the card form. What becomes of it: see settleCheckout.
 app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, res) => {
-  const bagId = String(req.body?.bagId || "").trim();
+  const form = req.body ?? {};
+  const bagId = bagIdOn(form);
   const sessionId = `hold_${crypto.randomBytes(8).toString("hex")}`;
-  let claimed = false;
+  const db = getFirestoreInstance();
+  let isKept = false;
   try {
-    if (!bagId) return res.status(400).json({ error: "Choose a piece before checkout." });
-    const db = getFirestoreInstance();
-    if (!db) return res.status(500).json({ error: NOT_STARTED });
-    const { bag, expiresAt } = await beforeCharging(claimCheckoutHold(db, bagIdOn(req.body), sessionId, "hosted_checkout"));
-    claimed = true;
+    const { buyer, problem } = readDelivery(form, "Boutique Patron");
+    if (problem) throw new ForCustomer(problem, 400);
+    const square = await getSquareConfig();
+    if (!db || !square.isConfigured) throw new ForCustomer("Card checkout isn’t available from the studio just now.", 503);
+    const { bag, hold } = await beforeCharging(claimCheckoutHold(db, bagId, sessionId, "hosted_checkout"));
+    isKept = true;
+    const bagName = withoutThe(bag.name) || "Crochet bag";
     const price = extractBagPrice(bag);
-    const { discountCode, discountAmount } = await discountOn(req.body, price, req.body?.customerEmail);
-
-    const config = await getSquareConfig();
-    if (!config.isConfigured || !config.accessToken) {
-      await releaseCheckoutHold(db, bagId, sessionId);
-      return res.status(503).json({ error: "Card checkout isn’t available from the studio just now." });
-    }
-    const origin = req.headers.origin || "https://hookandchain.co";
-    const bagName = String(bag.name || "Handcrafted bag").replace(/^The\s+/i, "");
-    // Square order metadata: at most 10 keys, each value up to 255 characters.
-    const meta = (value: unknown) => String(value || "").replace(/\s+/g, " ").trim().slice(0, 255);
-    const deliveryChoice = req.body?.deliveryMethod === "pickup" ? "pickup" : "shipping";
-    const sessionGiftNote = cleanGiftNote(req.body?.giftNote);
-    const sessionIsGift = Boolean(req.body?.isGift) || Boolean(sessionGiftNote);
-    const buyerEmail = meta(req.body?.customerEmail);
-    const orderMetadata: Record<string, string> = {
-      bagId,
-      bagName: meta(bagName),
-      source: "ready_made_storefront",
-      holdSessionId: sessionId,
-      deliveryMethod: deliveryChoice
-    };
-    const optionalMeta: Record<string, string> = {
-      customerName: meta(req.body?.customerName),
-      customerEmail: buyerEmail,
-      customerPhone: meta(req.body?.customerPhone),
-      shippingAddress: deliveryChoice === "shipping" ? meta(req.body?.shippingAddress) : "",
-      giftNote: sessionGiftNote || (sessionIsGift ? "(gift, no note)" : ""),
-      discountCode: discountCode || ""
-    };
-    for (const [key, value] of Object.entries(optionalMeta)) {
-      if (value) orderMetadata[key] = value;
-    }
-    const response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
-      method: "POST",
-      headers: {
-        "Square-Version": "2024-05-15",
-        Authorization: `Bearer ${config.accessToken}`,
-        "Content-Type": "application/json"
+    const { discount: { discountCode, discountAmount }, total } = await amountDue(form, price, buyer);
+    if (total <= 0) throw new ForCustomer(NOTHING_TO_PAY, 409);
+    const usd = (amount: number) => ({ amount: Math.round(amount * 100), currency: "USD" });
+    const page = await openPage(square, {
+      idempotency_key: sessionId,
+      order: {
+        location_id: square.locationId,
+        line_items: [
+          { name: bagName, quantity: "1", base_price_money: usd(price), ...(discountCode ? { applied_discounts: [{ discount_uid: "code" }] } : {}) },
+          ...(buyer.isGift ? [{ name: GIFT_FEE_LABEL, quantity: "1", base_price_money: usd(GIFT_FEE) }] : [])
+        ],
+        ...(discountCode
+          ? { discounts: [{ uid: "code", name: `Code ${discountCode}`, type: "FIXED_AMOUNT", amount_money: usd(discountAmount), scope: "LINE_ITEM" }] }
+          : {}),
+        metadata: pageDetails(buyer, { bagId, bagName, holdSessionId: sessionId, discountCode })
       },
-      body: JSON.stringify({
-        idempotency_key: sessionId,
-        order: {
-          location_id: config.locationId,
-          line_items: [
-            {
-              name: bagName,
-              quantity: "1",
-              base_price_money: { amount: Math.round(price * 100), currency: "USD" },
-              ...(discountCode ? { applied_discounts: [{ discount_uid: "code" }] } : {})
-            },
-            ...(sessionIsGift
-              ? [{ name: GIFT_FEE_LABEL, quantity: "1", base_price_money: { amount: GIFT_FEE * 100, currency: "USD" } }]
-              : [])
-          ],
-          ...(discountCode
-            ? { discounts: [{ uid: "code", name: `Code ${discountCode}`, amount_money: { amount: Math.round(discountAmount * 100), currency: "USD" }, scope: "LINE_ITEM" }] }
-            : {}),
-          metadata: orderMetadata
-        },
-        ...(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail) ? { pre_populated_data: { buyer_email: buyerEmail } } : {}),
-        checkout_options: {
-          redirect_url: `${origin}/boutique/${encodeURIComponent(String(bag.slug || ""))}?status=order_confirmed`
-        },
-        payment_note: `Hook & Chain - ${bagName}`
-      })
+      ...(customerEmailOnFile(buyer) ? { pre_populated_data: { buyer_email: buyer.customerEmail } } : {}),
+      checkout_options: { redirect_url: `https://hookandchain.co/boutique/${encodeURIComponent(String(bag.slug || ""))}?status=order_confirmed` },
+      payment_note: `Hook & Chain - ${bagName}`
+    }).catch((err: any) => {
+      console.error("[Checkout] No page at Square:", err?.message || err);
+      throw new ForCustomer(NOT_STARTED, 502);
     });
-    const data = await response.json();
-    if (!response.ok || !data.payment_link?.url) {
-      await releaseCheckoutHold(db, bagId, sessionId);
-      console.error("[Checkout] Square made no payment page:", JSON.stringify(data.errors || data));
-      return res.status(502).json({ error: NOT_STARTED });
-    }
-    await db.collection("materials").doc(bagId).set({
-      checkoutHold: {
-        active: true,
-        sessionId,
-        expiresAt,
-        createdAt: new Date().toISOString(),
-        source: "hosted_checkout",
-        squarePaymentLinkId: data.payment_link.id || "",
-        squareOrderId: data.payment_link.order_id || ""
-      }
-    }, { merge: true });
-    return res.json({
-      success: true,
-      url: data.payment_link.url,
-      sessionId,
-      bagId,
-      expiresAt
-    });
+    await db.collection("materials").doc(bagId).update({ checkoutHold: { ...hold, squarePaymentLinkId: page.id, squareOrderId: page.order_id } });
+    res.json({ success: true, url: page.url, sessionId, bagId, expiresAt: hold.expiresAt });
   } catch (err: any) {
-    if (claimed) {
-      const db = getFirestoreInstance();
-      if (db) await releaseCheckoutHold(db, bagId, sessionId).catch(() => false);
-    }
-    return stopCustomer(res, err, NOT_STARTED);
+    if (isKept) await releaseCheckoutHold(db, bagId, sessionId).catch(() => undefined);
+    stopCustomer(res, err, NOT_STARTED);
   }
 });
 
+// A customer is back from Square's page. `paid`: Square sent them back, as it does once they have paid.
 app.post("/api/ready-made/release-hold", async (req, res) => {
   try {
-    const bagId = String(req.body?.bagId || "").trim();
-    const sessionId = String(req.body?.sessionId || "").trim();
-    if (!bagId || !sessionId) {
-      return res.status(400).json({ error: "A bag and checkout session are required to release a hold." });
-    }
-    const db = getFirestoreInstance();
-    if (!db) return res.status(500).json({ error: "Firestore database instance is unavailable." });
-    const released = await releaseCheckoutHold(db, bagId, sessionId);
-    return res.json({ success: true, released });
+    const { sessionId, paid } = req.body ?? {};
+    const bagId = bagIdOn(req.body);
+    const hold = readCheckoutHold(await readRecord("materials", bagId));
+    const became = hold && hold.sessionId === sessionId ? await settleCheckout(getFirestoreInstance(), bagId, hold, paid === true) : "unknown";
+    res.json({ success: true, released: became === "free", ...(became === "sold" ? { paid: true } : {}) });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message || "Could not release the hold." });
+    console.error("[Checkout] A visit to Square's page wasn't settled:", err?.message || err);
+    res.status(500).json({ error: "We couldn’t look up your payment yet. Please try again in a moment." });
   }
 });
 
@@ -9118,20 +8312,7 @@ app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
         });
         await orderRef.set(unifiedOrder, { merge: true });
       }
-      await sendOrderConfirmationEmailOnce({
-        orderId,
-        paymentId,
-        trigger: "auto",
-        fallbackOrderData: {
-          ...orderDetails,
-          id: orderId,
-          orderId,
-          paymentId,
-          bagName: productName,
-          amountPaid: Number(orderDetails.depositPaid || rawAmount),
-          total: Number(orderDetails.total || orderDetails.totalPrice || rawAmount)
-        }
-      }).catch((e: any) => console.warn("[POS Digital Wallet Confirmation Email Notice]:", e?.message || e));
+      await sendOrderConfirmationEmailOnce({ orderId, paymentId, trigger: "auto" }).catch((e: any) => console.warn("[POS Digital Wallet Confirmation Email Notice]:", e?.message || e));
       return res.json({ success: true, orderId, paymentId, receiptUrl });
     }
 
@@ -9208,7 +8389,7 @@ async function afterRegisterSale({ order, sold, isNew }: { order: any; sold: Sol
         })
       : null,
     // One receipt, however often the sale is sent
-    order.customerEmail ? sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: order.paymentId, trigger: "auto" }) : null
+    order.customerEmail ? confirmPayment(order.id, order.paymentId) : null
   ]));
 }
 
@@ -9346,6 +8527,7 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
         await orderRef.update({
           checkoutUrl,
           squarePaymentLinkId: paymentLinkId,
+          squareOrderId: sqData.payment_link.order_id,
           updatedAt: new Date().toISOString()
         });
       } catch (_) {}
@@ -10127,7 +9309,10 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
-    void cancelAbandonedCheckoutLinks();
+    void sweepCheckouts().then(
+      ({ pages, closed }) => console.log(`[Checkout] Looked through the pages at Square: ${pages}, of which ${closed} closed now`),
+      (err) => console.warn("[Checkout] The pages at Square weren't looked through:", err?.message || err)
+    );
     void moveOrderNumbersOffReviews();
     void seedFirstLeatherBags().then(centerBelgrave25Photo);
     void useCreamBagPhotos();

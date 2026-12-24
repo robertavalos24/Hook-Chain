@@ -31,6 +31,9 @@ export type RegisterResult =
 const NO_RECORDS = "The shop's records couldn't be reached.";
 /** How a note starts that asks the studio to look into a sale. */
 const CHECK = "Check this sale:";
+/** The note on a sale of more than the studio's list had. */
+export const notEnoughLeft = (missing: string[]): string =>
+  `${CHECK} your list didn't have enough of ${listInWords(missing)} left. Look in Orders to see if someone else bought the same bag.`;
 const A_MONTH = 30 * 24 * 60 * 60 * 1000;
 
 function saleRecord(body: any) {
@@ -81,7 +84,7 @@ function saveSale(db: Db, sale: any, cart: any[]): Promise<{ order: any; sold: S
 
     const missing = [...crochet.missing, ...leather.missing];
     const order = missing.length
-      ? { ...sale, notes: `${CHECK} your list didn't have enough of ${listInWords(missing)} left. Look in Orders to see if someone else bought the same bag.` }
+      ? { ...sale, notes: notEnoughLeft(missing) }
       : sale;
     transaction.set(ref, order);
     const sold = [...crochet.take(sale.updatedAt), ...leather.take(sale.id, sale.updatedAt)];
