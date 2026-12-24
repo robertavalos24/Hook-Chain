@@ -38,5 +38,9 @@ export function asInShop<T extends Record<string, any>>(style: T) {
   return { ...style, retailPrice, yarnVariants, variants: [] };
 }
 
+/** A bag with its size: "Gold Tote (Small)", or just "Chelsea Mini" for a size that says it all. */
+export const nameWithSize = (style: string, size?: string | null): string =>
+  !size ? style : size.toLowerCase().includes(withoutThe(style).toLowerCase()) ? size : `${style} (${size})`;
+
 /** The size customers start with. Older styles have their first size marked as well as the chosen one, so the last mark counts. */
 export const firstChoice = <T extends { isDefault?: boolean }>(sizes: T[]): T | undefined => sizes.filter((size) => size.isDefault).pop() ?? sizes[0];

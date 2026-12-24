@@ -1,69 +1,51 @@
+import { within } from '../lib/timeLimit';
+
 declare global {
   interface Window {
     Square?: any;
   }
 }
 
-export interface SquareConfig {
+interface SquareConfig {
   applicationId: string;
   locationId: string;
   environment: string;
-  success: boolean;
 }
 
-let cachedConfig: SquareConfig | null = null;
+let config: SquareConfig | null = null;
+let loading: Promise<void> | null = null;
 
-export async function fetchSquareConfig(): Promise<SquareConfig> {
-  if (cachedConfig) return cachedConfig;
-  try {
-    const res = await fetch("/api/config/square");
-    const data = await res.json();
-    cachedConfig = data;
-    return data;
-  } catch (err: any) {
-    throw new Error("Could not retrieve Square payment configuration: " + err.message);
-  }
+/** The shop's settings for Square's card form. Only ones that can be used are kept. */
+async function squareConfig(): Promise<SquareConfig> {
+  if (config) return config;
+  const settings = await (await fetch('/api/config/square')).json();
+  if (!settings.applicationId || !settings.locationId) throw new Error('The server has no Application ID or Location ID for Square.');
+  return (config = settings);
 }
 
-export async function loadSquareScript(env: string = "production"): Promise<void> {
-  const isSandbox = (env || "").toLowerCase() === "sandbox";
-  const scriptUrl = isSandbox
-    ? "https://sandbox.web.squarecdn.com/v1/square.js"
-    : "https://web.squarecdn.com/v1/square.js";
-
-  if (window.Square) {
-    return;
+/** Puts Square's script in the page, once. One that doesn't load is taken out again, so that the next try starts afresh. */
+function loadSquare(environment: string): Promise<void> {
+  if (window.Square) return Promise.resolve();
+  if (!loading) {
+    const tag = document.createElement('script');
+    tag.src = `https://${String(environment).toLowerCase() === 'sandbox' ? 'sandbox.' : ''}web.squarecdn.com/v1/square.js`;
+    const loaded = new Promise<void>((resolve, reject) => {
+      tag.onload = () => resolve();
+      tag.onerror = () => reject(new Error('Square’s script didn’t load.'));
+    });
+    document.head.appendChild(tag);
+    loading = within(30_000, loaded).catch((err) => {
+      tag.remove();
+      loading = null;
+      throw err;
+    });
   }
-
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[src*="squarecdn.com"]`);
-    if (existing) {
-      if (window.Square) return resolve();
-      existing.addEventListener("load", () => resolve());
-      existing.addEventListener("error", (e) => reject(new Error("Failed to load Square Web Payments SDK")));
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = scriptUrl;
-    script.type = "text/javascript";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Failed to load Square Web Payments SDK script"));
-    document.head.appendChild(script);
-  });
+  return loading;
 }
 
-export async function initializeSquarePayments(): Promise<{ payments: any; config: SquareConfig }> {
-  const config = await fetchSquareConfig();
-  if (!config.applicationId || !config.locationId) {
-    throw new Error("Square credentials (Application ID or Location ID) are missing from studio settings.");
-  }
-  await loadSquareScript(config.environment);
-  if (!window.Square) {
-    throw new Error("Square Web Payments SDK is not initialized.");
-  }
-  const rawPayments = window.Square.payments(config.applicationId, config.locationId);
-  const payments = (rawPayments && typeof rawPayments.then === "function")
-    ? await rawPayments
-    : rawPayments;
-  return { payments, config };
+/** Square's card form and wallet buttons, ready to be put in the page. Throws when they can't be loaded; it can be tried again. */
+export async function initializeSquarePayments(): Promise<{ payments: any }> {
+  const { applicationId, locationId, environment } = await squareConfig();
+  await loadSquare(environment);
+  return { payments: await window.Square.payments(applicationId, locationId) };
 }

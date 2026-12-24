@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import {
   inviteFromWaitlist,
   joinPreorderWaitlist,
-  placeLeatherPreorder,
   PREORDER_BOOK,
+  preorderSale,
   publicPreorderPlaces,
   removeFromWaitlist,
   setPreorderLimit,
@@ -16,6 +16,7 @@ import {
   WAITLIST_COLLECTION
 } from "../server/leatherPreorders";
 import { LEATHER_COLLECTION, LEATHER_ORDER_PREFIX } from "../server/leatherSales";
+import { placeOrder } from "../server/websiteOrders";
 import { orderConfirmationEmail, preorderInviteEmail } from "../src/lib/emailTemplates";
 import { cleanLeatherPieceInput, FIRST_LEATHER_BAGS } from "../src/lib/leatherPieces";
 import { normalizeOrderPayments } from "../src/lib/orderPayments";
@@ -93,22 +94,22 @@ const buyer = (over: any = {}) => ({
 });
 function shop(db: any, answer: (call: number) => any = (call) => ({ payment: { id: `pay${call}` } })) {
   const sent: any[] = [];
-  const unsaved: any[] = [];
-  const unclear: any[] = [];
+  const told: string[] = []; // what the studio is asked to look into
   const deps = {
     db,
     square: { baseUrl: "https://square.test", accessToken: "t", locationId: "L" },
-    fetch: (async (_url: any, init: any) => {
+    send: (async (_url: any, init: any) => {
       sent.push(JSON.parse(init.body));
       await new Promise((done) => setTimeout(done, 5));
       const reply = answer(sent.length);
-      return { ok: !reply.errors, json: async () => reply };
+      return { ok: !reply.errors, status: reply.errors ? 400 : 200, json: async () => reply };
     }) as any,
-    onUnsavedPaidOrder: (order: any) => { unsaved.push(order); },
-    onUnclearPayment: (details: any) => { unclear.push(details); }
+    tell: (about: string) => void told.push(about)
   };
-  return { sent, unsaved, unclear, order: (over: any = {}) => placeLeatherPreorder(buyer(over), deps) as Promise<any> };
+  return { sent, told, order: (over: any = {}) => placeOrder("preorder", buyer(over), preorderSale, deps) as Promise<any> };
 }
+const declinedCard = { errors: [{ category: "PAYMENT_METHOD_ERROR", code: "CARD_DECLINED", detail: "Authorization error: 'CARD_DECLINED'" }] };
+const DECLINED = "The card was declined. Try another one.";
 const person = (name: string) => ({ name, email: `${name.toLowerCase()}@example.com`, bagId: bag.id });
 const tokenOf = (m: ReturnType<typeof memoryDb>, name: string) => m.people().find((p) => p.name === name).token;
 const idOf = (m: ReturnType<typeof memoryDb>, name: string) => m.people().find((p) => p.name === name).id;
@@ -151,7 +152,7 @@ async function run() {
     assert.equal(m.store.get(bagPath).status, "sold-out", "a preorder doesn't touch the bag on the shelf");
 
     const eleventh = await s.order();
-    assert.deepEqual([eleventh.ok, eleventh.status, eleventh.full, s.sent.length], [false, 409, true, 1], "the 11th is never charged");
+    assert.deepEqual([eleventh.ok, eleventh.status, eleventh.answer.full, s.sent.length], [false, 409, true, 1], "the 11th is never charged");
     // Shipping one opens a place; deleting one does too.
     m.store.get("orders/p0").status = "Shipped";
     assert.equal((await publicPreorderPlaces(m.db)).open, 1);
@@ -183,16 +184,16 @@ async function run() {
     const s = shop(m.db);
     const results = await Promise.all([s.order(), s.order({ customerEmail: "b@example.com" })]);
     assert.equal(results.filter((r) => r.ok).length, 1);
-    assert.equal(results.find((r) => !r.ok).full, true);
+    assert.equal(results.find((r) => !r.ok).answer.full, true);
     assert.deepEqual([s.sent.length, m.orders().filter(isPreorderOpen).length], [1, 10]);
   }
 
   // ── Cards ──
   {
     const m = memoryDb(seed(9));
-    const s = shop(m.db, (call) => (call === 1 ? { errors: [{ detail: "Card declined." }] } : { payment: { id: `pay${call}` } }));
+    const s = shop(m.db, (call) => (call === 1 ? declinedCard : { payment: { id: `pay${call}` } }));
     const declined = await s.order();
-    assert.deepEqual([declined.status, declined.error, m.held()], [400, "Card declined.", []]);
+    assert.deepEqual([declined.status, declined.answer.error, m.held()], [400, DECLINED, []]);
     assert.ok((await s.order()).ok, "the place is free again for another card");
   }
   {
@@ -205,18 +206,18 @@ async function run() {
     const m = memoryDb(seed(9));
     const s = shop(m.db, () => { throw new Error("down"); });
     assert.equal((await s.order()).status, 502);
-    assert.deepEqual([s.unclear.length, m.held().length, (await publicPreorderPlaces(m.db)).open], [1, 1, 0], "the place stays held while nobody knows");
+    assert.deepEqual([s.told, m.held().length, (await publicPreorderPlaces(m.db)).open], [["unclear"], 1, 0], "the place stays held while nobody knows");
   }
   {
     const m = memoryDb(seed(9));
     const s = shop(m.db, () => { m.failNextSaves(2); return { payment: { id: "p" } }; });
     assert.ok((await s.order()).ok, "a customer who paid is told so");
-    assert.equal(s.unsaved.length, 1);
+    assert.deepEqual(s.told, ["unsaved"]);
   }
   for (const over of [{ preorder: false }, { preorderReady: "2020-01-01" }, { visible: false }, { price: 0 }]) {
     const s = shop(memoryDb(seed(0, over)).db);
     const refused = await s.order();
-    assert.deepEqual([refused.status, Boolean(refused.full), s.sent.length], [409, false, 0], JSON.stringify(over));
+    assert.deepEqual([refused.status, Boolean(refused.answer.full), s.sent.length], [409, false, 0], JSON.stringify(over));
   }
 
   // ── The waitlist ──
@@ -237,7 +238,7 @@ async function run() {
     assert.match(noRoom.error, /All 10 places are taken/);
     m.store.get("orders/p0").status = "Picked Up";
     assert.equal((await publicPreorderPlaces(m.db)).open, 0, "an open place goes to the waitlist first");
-    assert.ok((await s.order()).full);
+    assert.ok((await s.order()).answer.full);
 
     // The email fails: nothing is held and Ana keeps her turn.
     const unsent: any = await inviteFromWaitlist(m.db, idOf(m, "Ana"), async () => false);
@@ -268,14 +269,14 @@ async function run() {
     m.store.delete("orders/p0");
     await inviteFromWaitlist(m.db, idOf(m, "Ana"), delivered);
     const token = tokenOf(m, "Ana");
-    const s = shop(m.db, (call) => (call === 1 ? { errors: [{ detail: "Card declined." }] } : { payment: { id: `pay${call}` } }));
-    assert.equal((await s.order({ inviteToken: token })).error, "Card declined.");
+    const s = shop(m.db, (call) => (call === 1 ? declinedCard : { payment: { id: `pay${call}` } }));
+    assert.equal((await s.order({ inviteToken: token })).answer.error, DECLINED);
     assert.equal((await publicPreorderPlaces(m.db, token)).invite?.name, "Ana");
 
     const past = new Date(Date.now() - 1000).toISOString();
     m.store.get(`${WAITLIST_COLLECTION}/${idOf(m, "Ana")}`).inviteExpiresAt = past;
     m.store.get(`${PREORDER_BOOK.collection}/${PREORDER_BOOK.doc}`).held[idOf(m, "Ana")].until = past;
-    assert.match((await s.order({ inviteToken: token })).error, /run out/);
+    assert.match((await s.order({ inviteToken: token })).answer.error, /run out/);
     assert.equal((await publicPreorderPlaces(m.db)).open, 1);
     assert.equal((await studioPreorders(m.db)).waitlist[0].inviteRanOut, true);
     assert.ok((await inviteFromWaitlist(m.db, idOf(m, "Ana"), delivered)).ok);
@@ -288,7 +289,7 @@ async function run() {
   {
     const m = memoryDb(seed(3));
     await setPreorderLimit(m.db, 3);
-    assert.ok((await shop(m.db).order()).full);
+    assert.ok((await shop(m.db).order()).answer.full);
     await setPreorderLimit(m.db, 5);
     assert.deepEqual([(await publicPreorderPlaces(m.db)).limit, (await publicPreorderPlaces(m.db)).open], [5, 2]);
   }

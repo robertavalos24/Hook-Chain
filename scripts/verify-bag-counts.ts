@@ -7,7 +7,7 @@
 import assert from "assert";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { deleteOrder, lockBagsForRegister, registerBagProblem, undoDonation } from "../server/bagCounts";
+import { deleteOrder, lockBagsForSale, registerBagProblem, undoDonation } from "../server/bagCounts";
 import { bagsTaken, fieldsToPutBack, putBackOffer, putBackResult } from "../src/lib/orderBags";
 import { isItemPublished } from "../src/lib/publishedFilter";
 import { donationMessage, fieldsAfterReturn, fieldsAfterTaking, isDonatedReadyMadePiece, isSoldOut, readyCount, readyMadePieceStock } from "../src/lib/readyMadeStock";
@@ -253,7 +253,7 @@ async function onTheServer() {
   let missing: string[] = [];
   const sell = (m: ReturnType<typeof memoryDb>, cart: any[]) =>
     m.db.runTransaction(async (transaction: any) => {
-      const bags = await lockBagsForRegister(m.db, transaction, cart);
+      const bags = await lockBagsForSale(m.db, transaction, cart);
       missing = bags.missing;
       return bags.take(NOW).map(({ fields, ...bag }) => bag);
     });

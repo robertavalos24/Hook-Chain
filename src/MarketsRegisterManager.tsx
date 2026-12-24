@@ -411,7 +411,8 @@ export const MarketsRegisterManager: React.FC<{
     return "square_link";
   });
   const [posCardInstance, setPosCardInstance] = useState<any>(null);
-  const [isPosSquareInitializing, setIsPosSquareInitializing] = useState<boolean>(false);
+  const [hasNoCardForm, setHasNoCardForm] = useState(false);
+  const [cardFormTries, setCardFormTries] = useState(0);
   const [showDiagnosticsModal, setShowDiagnosticsModal] = useState<boolean>(false);
   const [diagnosticsReport, setDiagnosticsReport] = useState<DeepLinkDiagnosticReport | null>(null);
   const [isInsideIframe] = useState<boolean>(() => {
@@ -750,84 +751,46 @@ export const MarketsRegisterManager: React.FC<{
 
   // The card form (Square's own secure fields) is put in place when "Type card" is picked
   const isPayOpen = isCheckoutOpen && !asking;
+  const isTypingCard = isPayOpen && tenderMethod === "card";
   useEffect(() => {
-    let isMounted = true;
-    let cardObj: any = null;
+    if (!isTypingCard) return;
+    let isOpen = true;
+    let card: any = null;
+    const takeOut = () => void Promise.resolve().then(() => card?.destroy()).catch(() => {});
 
-    if (isPayOpen && tenderMethod === "card") {
-      setIsPosSquareInitializing(true);
-
-      const initPosSquare = async () => {
-        try {
-          const { payments } = await initializeSquarePayments();
-          if (!isMounted) return;
-
-          const resolvedPayments = payments && typeof payments.then === "function"
-            ? await payments
-            : payments;
-
-          if (!resolvedPayments || typeof resolvedPayments.card !== "function") {
-            console.warn("Square POS payments instance or card() method is not available.");
-            if (isMounted) setIsPosSquareInitializing(false);
-            return;
-          }
-
-          const container = document.getElementById("pos-card-container");
-          if (!container) {
-            setTimeout(initPosSquare, 120);
-            return;
-          }
-
-          container.innerHTML = "";
-
-          const card = await resolvedPayments.card({
-            style: {
-              input: {
-                backgroundColor: "#FFFFFF",
-                color: "#1C1917",
-                fontSize: "14px"
-              },
-              "input::placeholder": {
-                color: "#A8A29E"
-              },
-              ".input-container.is-focus": {
-                borderColor: "#7A5D33"
-              }
-            }
-          });
-
-          if (!isMounted) {
-            try { card.destroy(); } catch (_) {}
-            return;
-          }
-
-          await card.attach("#pos-card-container");
-          cardObj = card;
-
-          if (isMounted) {
-            setPosCardInstance(card);
-            setIsPosSquareInitializing(false);
-          }
-        } catch (err: any) {
-          console.warn("Square POS card mount error:", err);
-          if (isMounted) {
-            setIsPosSquareInitializing(false);
+    const putIn = async () => {
+      const { payments } = await initializeSquarePayments();
+      card = await payments.card({
+        style: {
+          input: {
+            backgroundColor: "#FFFFFF",
+            color: "#1C1917",
+            fontSize: "14px"
+          },
+          "input::placeholder": {
+            color: "#A8A29E"
+          },
+          ".input-container.is-focus": {
+            borderColor: "#7A5D33"
           }
         }
-      };
+      });
+      if (!isOpen) return takeOut();
+      await within(30_000, card.attach("#pos-card-container"));
+      if (isOpen) setPosCardInstance(card);
+    };
+    setHasNoCardForm(false);
+    putIn().catch((err) => {
+      console.warn("The register's card form did not load:", err);
+      if (isOpen) setHasNoCardForm(true);
+    });
 
-      const timer = setTimeout(initPosSquare, 80);
-
-      return () => {
-        isMounted = false;
-        clearTimeout(timer);
-        if (cardObj) {
-          try { cardObj.destroy(); } catch (_) {}
-        }
-        setPosCardInstance(null);
-      };
-    }
-  }, [isPayOpen, tenderMethod]);
+    return () => {
+      isOpen = false;
+      takeOut();
+      setPosCardInstance(null);
+    };
+  }, [isTypingCard, cardFormTries]);
 
   const checkIsAndroid = () => {
     if (typeof navigator === 'undefined') return false;
@@ -1895,7 +1858,15 @@ export const MarketsRegisterManager: React.FC<{
             {tenderMethod === "card" && (
               <div className="reg-card">
                 <div id="pos-card-container" />
-                {isPosSquareInitializing && <p className="reg-note">Loading the card form…</p>}
+                {!posCardInstance && !hasNoCardForm && <p className="reg-note">Loading the card form…</p>}
+                {hasNoCardForm && (
+                  <p className="reg-note" role="alert">
+                    The card form couldn't be loaded. Check your connection and try again, or pick another way to pay.{" "}
+                    <button type="button" className="reg-link" onClick={() => setCardFormTries((n) => n + 1)}>
+                      Try again
+                    </button>
+                  </p>
+                )}
               </div>
             )}
 
@@ -1951,7 +1922,7 @@ export const MarketsRegisterManager: React.FC<{
                 disabled={
                   isProcessing ||
                   !totals.canCharge ||
-                  (tenderMethod === "card" && (!posCardInstance || isPosSquareInitializing))
+                  (tenderMethod === "card" && !posCardInstance)
                 }
                 onClick={submitPay}
               >

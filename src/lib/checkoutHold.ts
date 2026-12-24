@@ -25,6 +25,11 @@ export function isCheckoutHoldActive(record: any, now = Date.now()): boolean {
   return Number.isFinite(expires) && expires > now;
 }
 
+/** Whether somebody else is paying for it right now. `sessionId` is the payment that asks, when it is one itself. */
+export function isHeldForAnother(record: any, sessionId = ""): boolean {
+  return isCheckoutHoldActive(record) && readCheckoutHold(record)?.sessionId !== sessionId;
+}
+
 export function isCheckoutHoldExpired(record: any, now = Date.now()): boolean {
   const hold = readCheckoutHold(record);
   if (!hold) return false;

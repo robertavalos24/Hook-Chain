@@ -137,7 +137,7 @@ async function run() {
   assert.deepStrictEqual(await costs({ ...tote, ...cheap }), 100, "nor for a bag without a colour or an option");
 
   // ---- Nobody pays another amount than the button said, such as when a price changed while the page was open ----
-  const changed = (now: string, was: string) => [409, `The price has changed: ${now} is due today, not ${was}. Refresh the page and choose again. Nothing was charged.`];
+  const changed = (now: string, was: string) => [409, `The price has changed: ${now} is due today, not ${was}. Refresh the page and try again. Nothing was charged.`];
   assert.deepStrictEqual(await refusal({ ...tote, payFull: true }, 80), changed("$100.00", "$80.00"));
   assert.deepStrictEqual(await refusal({ ...tote, variation: "Large" }, 60), changed("$60.05", "$60.00"), "nor another deposit");
   assert.deepStrictEqual(await refusal({ ...tote, payFull: true }, 120.1), changed("$100.00", "$120.10"), "not even less");

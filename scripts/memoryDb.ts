@@ -6,6 +6,7 @@
 import assert from "assert";
 
 const isDelete = (value: any) => value?.constructor?.name === "DeleteTransform";
+const isIncrement = (value: any) => value?.constructor?.name === "NumericIncrementTransform";
 const isMap = (value: any) => value?.constructor === Object;
 
 /**
@@ -13,7 +14,7 @@ const isMap = (value: any) => value?.constructor === Object;
  * the server told it to leave such fields out. It always refuses a list directly inside a list.
  */
 function asSaved(value: any, at: string, leaveOut: boolean, inList = false): any {
-  if (value === null || typeof value !== "object" || value instanceof Date || value instanceof Uint8Array || isDelete(value)) return value;
+  if (value === null || typeof value !== "object" || value instanceof Date || value instanceof Uint8Array || isDelete(value) || isIncrement(value)) return value;
   const list = Array.isArray(value);
   if (list && inList) throw new Error(`Nested arrays are not supported (found in "${at}")`);
   const kept: Array<[string, any]> = [];
@@ -46,10 +47,16 @@ export function memoryDb(seed: Record<string, any> = {}) {
   let waits: "everything" | "saves" | "" = "";
   let goOn = () => {};
   let isBack: Promise<void> = Promise.resolve();
+  let waiting: Array<() => void> = []; // the transactions that wait
   const next = new Map<string, any>(); // what somebody else makes of a record, right after the next look at it
   const allowed = () => {
     if (refuses(++saves)) throw new Error("database unavailable");
     taken++;
+  };
+  /** No answer comes in the same instant, so what is asked for together really runs side by side. */
+  const answered = async () => {
+    await new Promise((soon) => setImmediate(soon));
+    if (waits === "everything") await isBack;
   };
   const readable = (collection: string) => {
     if (hides(collection, ++looks)) throw new Error("database unavailable");
@@ -65,6 +72,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
     const next = { ...there };
     for (const [key, value] of Object.entries(fields)) {
       if (isDelete(value)) delete next[key];
+      else if (isIncrement(value)) next[key] = (Number(next[key]) || 0) + (value as any).operand;
       else next[key] = deep && isMap(value) && Object.keys(value as any).length && isMap(next[key]) ? over(next[key], value, deep) : value;
     }
     return next;
@@ -109,7 +117,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
     id: path.slice(path.indexOf("/") + 1),
     path,
     get: async () => {
-      if (waits === "everything") await isBack;
+      await answered();
       readable(path.slice(0, path.indexOf("/")));
       const snap = snapFor(path);
       if (next.has(path)) {
@@ -119,14 +127,15 @@ export function memoryDb(seed: Record<string, any> = {}) {
       }
       return snap;
     },
-    set: async (data: any, opts?: any) => (allowed(), setDoc(path, data, opts)),
+    set: async (data: any, opts?: any) => (await answered(), allowed(), setDoc(path, data, opts)),
     create: async (data: any) => {
+      await answered();
       allowed();
       if (store.has(path)) throw new Error(`Already exists: ${path}`);
       setDoc(path, data);
     },
-    update: async (data: any) => (allowed(), updateDoc(path, data)),
-    delete: async () => (allowed(), void store.delete(path))
+    update: async (data: any) => (await answered(), allowed(), updateDoc(path, data)),
+    delete: async () => (await answered(), allowed(), void store.delete(path))
   });
   /** What is there now. A later change makes a new record, so this stays what was read. */
   const snapFor = (path: string): any => {
@@ -135,7 +144,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
   };
   const listOf = (collection: string, fits: (data: any) => boolean = () => true): any => ({
     get: async () => {
-      if (waits === "everything") await isBack;
+      await answered();
       readable(collection);
       const docs = [...store.keys()].filter((path) => path.startsWith(`${collection}/`) && fits(store.get(path))).map(snapFor);
       return { docs, empty: docs.length === 0, size: docs.length, forEach: (each: any) => docs.forEach(each) };
@@ -161,11 +170,12 @@ export function memoryDb(seed: Record<string, any> = {}) {
     }),
     batch: () => {
       const { writes, ...steps } = planned();
-      return { ...steps, commit: async () => saveAll(writes) };
+      return { ...steps, commit: async () => (await answered(), saveAll(writes)) };
     },
-    runTransaction: (work: any) => {
+    runTransaction: async (work: any) => {
+      // Those that wait go on in no order that anybody can count on: here the last one goes first
+      if (waits) await new Promise<void>((resolve) => waiting.unshift(resolve));
       const run = turn.then(async () => {
-        if (waits) await isBack;
         const { writes, ...steps } = planned();
         const result = await work({
           ...steps,
@@ -204,6 +214,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
     /** Lets everything wait, or only the transactions ("saves"), without an answer. Told "", it all goes on where it was. */
     hang: (what: "everything" | "saves" | "") => {
       goOn();
+      waiting.splice(0).forEach((goesOn) => goesOn());
       if (what) isBack = new Promise((resolve) => (goOn = resolve));
       waits = what;
     },

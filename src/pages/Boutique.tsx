@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useSearchParams, useNavigate, useParams } from 'react-router-dom';
 import TermsNotice from '../components/shop/TermsNotice';
-import { ShoppingBag, Archive, ShieldCheck, Truck, CheckCircle2, ArrowLeft, X, Info } from 'lucide-react';
+import { ShoppingBag, Archive, ShieldCheck, Truck, CheckCircle2, ArrowLeft, X } from 'lucide-react';
 import { ReadyMadeBag } from '../lib/firebase';
-import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl, getResponsiveImageProps, bagPagePhotoProps } from '../utils/cloudinary';
 import { normalizePublicImageUrl, stripBagNameArticle } from '../lib/publicMedia';
 import { CHECKOUT_HOLD_MESSAGE } from '../lib/checkoutHold';
@@ -12,7 +11,7 @@ import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
 import { PAGE_META } from '../lib/pageMeta';
-import { fetchPublicCatalog, peekPublicCatalog } from '../lib/publicCatalogFetch';
+import { fetchPublicCatalog, forgetPublicCatalog, peekPublicCatalog } from '../lib/publicCatalogFetch';
 import { bagDetails } from '../lib/bagDetails';
 import { bagSearchDescription, bagSearchTitle } from '../lib/bagSearchText';
 import { buildProductSchema, buildShopListSchema } from '../lib/productSchema';
@@ -32,14 +31,17 @@ import CrochetSignup from '../components/shop/CrochetSignup';
 import HoverPhoto from '../components/shop/HoverPhoto';
 import { usePastBag } from '../lib/usePastBag';
 import PhoneBuyBar from '../components/shop/PhoneBuyBar';
+import CheckoutNotice from '../components/shop/CheckoutNotice';
 import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
 import { PickupContactNote } from '../components/PickupContactNote';
 import { trackSiteEvent } from '../lib/siteStats';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../lib/gift';
-import { shortDollars } from '../lib/money';
+import { dollars, shortDollars } from '../lib/money';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
+import { readReply } from '../lib/studioSave';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
+import { emailNeeds, useCheckout } from '../lib/useCheckout';
 
 export { slugifyBagName, getBagSlug } from '../lib/shopBag';
 export type { ProductReviewItem } from '../lib/shopBag';
@@ -82,22 +84,8 @@ export default function Boutique() {
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
-  const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const [cardInstance, setCardInstance] = useState<any>(null);
-  const [applePayInstance, setApplePayInstance] = useState<any>(null);
-  const [isApplePayAvailable, setIsApplePayAvailable] = useState<boolean>(false);
-  const activeApplePayRef = useRef<any>(null);
-  // The wallet buttons are wired once per drawer; these refs let them read the latest form values.
-  const validateCheckoutRef = useRef<() => boolean>(() => true);
-  const walletPaymentRef = useRef<((wallet: any, walletName: string, paymentReq?: any) => Promise<void>) | null>(null);
-  const activePaymentRequestRef = useRef<any>(null);
-  const [googlePayInstance, setGooglePayInstance] = useState<any>(null);
-  const [afterpayInstance, setAfterpayInstance] = useState<any>(null);
-  // Latest total for the Afterpay window (discounts and gift wrap can change it after it is set up).
-  const afterpayTotalRef = useRef<string>('0.00');
-  const [isSquareInitializing, setIsSquareInitializing] = useState<boolean>(false);
-  const [isReserving, setIsReserving] = useState<boolean>(false);
+  // The two ways without a card on this page: Square's own page, and a hold for pickup
+  const [asking, setAsking] = useState<'' | 'square' | 'hold'>('');
   const [orderCompletedReceipt, setOrderCompletedReceipt] = useState<any>(null);
 
   // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog, default fallback 0, no localStorage)
@@ -151,18 +139,6 @@ export default function Boutique() {
     window.addEventListener("hc_socials_updated", handleSocialsUpdated);
     return () => window.removeEventListener("hc_socials_updated", handleSocialsUpdated);
   }, []);
-
-  // Listen for Escape key to close checkout modal
-  useEffect(() => {
-    if (!selectedBag) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setSelectedBag(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedBag]);
 
   // Handle #archive direct URL hash by redirecting to dedicated /archive route
   useEffect(() => {
@@ -339,11 +315,6 @@ export default function Boutique() {
     setActivePhotoIndex(0);
   }, [normalizedRouteSlug, matchedProductBag?.id]);
 
-  // Once the shopper edits the form, an earlier "add your…" message no longer applies.
-  useEffect(() => {
-    setCheckoutError(null);
-  }, [customerName, customerEmail, customerPhone, shippingAddress, deliveryMethod]);
-
   // Count one product view per piece per page visit.
   useEffect(() => {
     if (matchedProductBag?.id) trackSiteEvent('product_view', { bagId: String(matchedProductBag.id) });
@@ -512,369 +483,113 @@ export default function Boutique() {
     };
   }, [bags, normalizedRouteSlug, matchedProductBag, isProductLoading]);
 
-  // Mount Square Web Payments SDK (Digital Wallets & Card) when selectedBag is active
-  useEffect(() => {
-    let isMounted = true;
-    let localCard: any = null;
-    let localApplePay: any = null;
-    let localGooglePay: any = null;
-    let localAfterpay: any = null;
-    let applePayCleanup: (() => void) | null = null;
-    let googlePayCleanup: (() => void) | null = null;
-    let afterpayCleanup: (() => void) | null = null;
-
-    if (!selectedBag) {
-      if (cardInstance) {
-        try { cardInstance.destroy(); } catch (_) {}
-        setCardInstance(null);
-      }
-      if (applePayInstance) {
-        try { applePayInstance.destroy(); } catch (_) {}
-        setApplePayInstance(null);
-      }
-      if (googlePayInstance) {
-        try { googlePayInstance.destroy(); } catch (_) {}
-        setGooglePayInstance(null);
-      }
-      if (afterpayInstance) {
-        try { afterpayInstance.destroy?.(); } catch (_) {}
-        setAfterpayInstance(null);
-      }
-      return;
-    }
-
-    async function attachSquarePayments() {
-      setIsSquareInitializing(true);
-      setCheckoutError(null);
-      try {
-        const cardContainer = document.getElementById('card-container');
-        const applePayContainer = document.getElementById('apple-pay-button');
-        const googlePayContainer = document.getElementById('google-pay-button');
-        const afterpayContainer = document.getElementById('afterpay-button');
-
-        if (!cardContainer || !isMounted) return;
-
-        cardContainer.innerHTML = '';
-        if (applePayContainer) applePayContainer.innerHTML = '';
-        if (googlePayContainer) googlePayContainer.innerHTML = '';
-        if (afterpayContainer) afterpayContainer.innerHTML = '';
-
-        const { payments } = await initializeSquarePayments();
-        const resolvedPayments = payments && typeof payments.then === 'function'
-          ? await payments
-          : payments;
-
-        if (!resolvedPayments) {
-          console.warn('Square payments instance not available.');
-          if (isMounted) setIsSquareInitializing(false);
-          return;
-        }
-
-        // 1. Initialize Square PaymentRequest for 1-click digital wallets
-        const price = getBagPrice(selectedBag);
-        const shippingFee = 0;
-        const totalAmountStr = (price + shippingFee).toFixed(2);
-
-        let paymentRequest: any = null;
-        if (typeof resolvedPayments.paymentRequest === 'function') {
-          try {
-            paymentRequest = resolvedPayments.paymentRequest({
-              countryCode: 'US',
-              currencyCode: 'USD',
-              total: {
-                amount: totalAmountStr,
-                label: selectedBag.name || 'Hook & Chain Studio'
-              }
-            });
-          } catch (reqErr) {
-            console.warn('Square paymentRequest initialization notice:', reqErr);
-          }
-        }
-
-        // 2. Safe Apple Pay Mounting (managed via React state & refs)
-        if (paymentRequest && typeof resolvedPayments.applePay === 'function') {
-          try {
-            const applePay = await resolvedPayments.applePay(paymentRequest);
-            if (isMounted) {
-              localApplePay = applePay;
-              activeApplePayRef.current = applePay;
-              activePaymentRequestRef.current = paymentRequest;
-              setApplePayInstance(applePay);
-              setIsApplePayAvailable(true);
-            }
-          } catch (appleErr) {
-            console.warn('Square Apple Pay initialization notice (domain verification / device requirement):', appleErr);
-            if (isMounted) {
-              setIsApplePayAvailable(false);
-            }
-          }
-        }
-
-        // 3. Safe Google Pay Mounting (isolated in try/catch)
-        if (paymentRequest && typeof resolvedPayments.googlePay === 'function' && googlePayContainer) {
-          try {
-            const googlePay = await resolvedPayments.googlePay(paymentRequest);
-            if (isMounted) {
-              await googlePay.attach('#google-pay-button', { buttonSizeMode: 'fill', buttonColor: 'black' });
-              localGooglePay = googlePay;
-              setGooglePayInstance(googlePay);
-
-              const handleGooglePayClick = async (e: Event) => {
-                e.preventDefault();
-                setCheckoutError(null);
-                if (!validateCheckoutRef.current()) return;
-                await walletPaymentRef.current?.(googlePay, 'Google Pay', paymentRequest);
-              };
-              googlePayContainer.addEventListener('click', handleGooglePayClick);
-              googlePayCleanup = () => {
-                googlePayContainer.removeEventListener('click', handleGooglePayClick);
-              };
-            }
-          } catch (gpayErr) {
-            console.warn('Square Google Pay initialization notice:', gpayErr);
-          }
-        }
-
-        // 3b. Afterpay (pay in 4). It gets its own payment request so the Apple Pay and
-        // Google Pay sheets don't start asking for a shipping address. Square only shows it
-        // when Afterpay is on for the account and the total is within Afterpay's limits;
-        // otherwise afterpayClearpay() throws and the button simply isn't shown.
-        if (typeof resolvedPayments.afterpayClearpay === 'function'
-          && typeof resolvedPayments.paymentRequest === 'function'
-          && afterpayContainer) {
-          try {
-            const isPickup = deliveryMethod === 'pickup';
-            const bagLabel = selectedBag.name || 'Hook & Chain Studio';
-            afterpayTotalRef.current = totalAmountStr;
-            const afterpayRequest = resolvedPayments.paymentRequest({
-              countryCode: 'US',
-              currencyCode: 'USD',
-              total: { amount: totalAmountStr, label: bagLabel },
-              requestShippingContact: true
-            });
-            afterpayRequest.addEventListener?.('afterpay_shippingaddresschanged', () => ({
-              shippingOptions: [{
-                id: isPickup ? 'studio-pickup' : 'free-shipping',
-                amount: '0.00',
-                label: isPickup ? 'Pickup at the Dallas studio' : 'Free shipping',
-                taxLineItems: [{ amount: '0.00', label: 'Tax' }],
-                total: { amount: afterpayTotalRef.current, label: bagLabel }
-              }]
-            }));
-            const afterpay = await resolvedPayments.afterpayClearpay(afterpayRequest);
-            if (!isMounted) {
-              try { afterpay.destroy?.(); } catch (_) {}
-            } else {
-              await afterpay.attach('#afterpay-button');
-              localAfterpay = afterpay;
-              setAfterpayInstance(afterpay);
-
-              const handleAfterpayClick = async (e: Event) => {
-                e.preventDefault();
-                setCheckoutError(null);
-                if (!validateCheckoutRef.current()) return;
-                await walletPaymentRef.current?.(afterpay, 'Afterpay', afterpayRequest);
-              };
-              afterpayContainer.addEventListener('click', handleAfterpayClick);
-              afterpayCleanup = () => {
-                afterpayContainer.removeEventListener('click', handleAfterpayClick);
-              };
-            }
-          } catch (afterpayErr) {
-            // Not turned on in Square, amount outside Afterpay's limits, or unsupported browser.
-            console.warn('Square Afterpay initialization notice:', afterpayErr);
-          }
-        }
-
-        // 4. Mount manual encrypted card field
-        if (typeof resolvedPayments.card === 'function') {
-          const card = await resolvedPayments.card({
-            style: {
-              input: {
-                backgroundColor: '#FFFFFF',
-                color: '#1C1814',
-                fontSize: '14px'
-              },
-              'input::placeholder': {
-                color: '#A8A29E'
-              },
-              '.input-container.is-focus': {
-                borderColor: '#7A5D33'
-              }
-            }
-          });
-
-          if (!isMounted) {
-            try { card.destroy(); } catch (_) {}
-            return;
-          }
-
-          await card.attach('#card-container');
-          localCard = card;
-
-          if (isMounted) {
-            setCardInstance(card);
-            setIsSquareInitializing(false);
-          }
-        }
-      } catch (err: any) {
-        console.warn('Square payments initialization notice:', err);
-        if (isMounted) {
-          setIsSquareInitializing(false);
-        }
-      }
-    }
-
-    const timer = setTimeout(attachSquarePayments, 100);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-      if (googlePayCleanup) googlePayCleanup();
-      if (afterpayCleanup) afterpayCleanup();
-      if (localAfterpay) {
-        try { localAfterpay.destroy?.(); } catch (_) {}
-      }
-      if (localApplePay) {
-        try { localApplePay.destroy(); } catch (_) {}
-      }
-      if (localGooglePay) {
-        try { localGooglePay.destroy(); } catch (_) {}
-      }
-      if (localCard) {
-        try { localCard.destroy(); } catch (_) {}
-      }
-      activeApplePayRef.current = null;
-      activePaymentRequestRef.current = null;
-      setCardInstance(null);
-      setApplePayInstance(null);
-      setIsApplePayAvailable(false);
-      setGooglePayInstance(null);
-      setAfterpayInstance(null);
-    };
-  }, [selectedBag, deliveryMethod]);
-
-  const handleApplePayDirect = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (!activeApplePayRef.current) return;
-    setCheckoutError(null);
-    if (!validateCheckoutDetails()) return;
-    await handleWalletPayment(activeApplePayRef.current, 'Apple Pay', activePaymentRequestRef.current);
+  /** One fewer of the open bag, which was just bought or held: neither this page nor the next one offers it again. */
+  const takeOne = () => {
+    const oneFewer = (all: ReadyMadeBag[]) => all.map((b) => (b.id === selectedBag?.id ? { ...b, stock: getBagStock(b) - 1 } : b));
+    setBags(oneFewer);
+    setAllCatalogBags(oneFewer);
+    forgetPublicCatalog();
   };
 
-  // Handle 1-Click Digital Wallet Tokenization (Apple Pay, Google Pay & Afterpay)
-  const handleWalletPayment = async (
-    wallet: any,
-    walletName: string,
-    paymentReq?: any
-  ) => {
-    if (!selectedBag) return;
-
-    setIsProcessingCheckout(true);
-    setCheckoutError(null);
-
-    const price = getBagPrice(selectedBag);
-    const shippingFee = 0;
-    const totalAmount = Math.max(0, price - (discount?.amountOff || 0)) + shippingFee + (isGift ? GIFT_FEE : 0);
-
-    try {
-      if (walletName === 'Afterpay') afterpayTotalRef.current = totalAmount.toFixed(2);
-      if (paymentReq && typeof paymentReq.update === 'function') {
-        try {
-          paymentReq.update({
-            total: {
-              amount: totalAmount.toFixed(2),
-              label: selectedBag.name
-            }
-          });
-        } catch (_) {}
+  /** What the shop is told about the open bag, however it is paid. */
+  const order = {
+    bagId: selectedBag?.id,
+    deliveryMethod,
+    customerName: customerName.trim(),
+    customerEmail: customerEmail.trim(),
+    customerPhone: customerPhone.trim(),
+    shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : '',
+    isGift,
+    giftNote: isGift ? giftNote.trim() : '',
+    neededBy: isRemake ? neededBy : '',
+    discountCode: discount?.code || ''
+  };
+  const checkout = useCheckout({
+    opened: selectedBag && !orderCompletedReceipt ? `${selectedBag.id}${isRemake ? ' again' : ''}` : '',
+    due: dueTotal,
+    label: selectedBag?.name || 'Hook & Chain Studio',
+    places: { card: 'card-container', google: 'google-pay-button', afterpay: 'afterpay-button' },
+    needs: [
+      [deliveryMethod === 'shipping' && !customerName.trim(), 'Add the name we should put on the parcel.', 'customer-name-input'],
+      ...emailNeeds(customerEmail, 'customer-email-input'),
+      [deliveryMethod === 'shipping' && !shippingAddress.trim(), 'Add the address we should ship to.', 'shipping-address-input'],
+      [isRemake && !acceptedRemakeTerms, 'Tick the box to confirm you understand it’s made for you and can’t be refunded.', 'remake-terms-tick']
+    ],
+    isPaused: Boolean(asking),
+    payment: {
+      kind: isRemake ? 'again' : 'ready',
+      order,
+      onPaid: (paid) => {
+        setOrderCompletedReceipt(paid);
+        if (!isRemake) takeOne();
+        trackSiteEvent('purchase');
       }
-
-      const tokenResult = await wallet.tokenize();
-      if (tokenResult.status !== 'OK' || !tokenResult.token) {
-        if (tokenResult.errors && Array.isArray(tokenResult.errors) && tokenResult.errors.length > 0) {
-          const fieldIssues = tokenResult.errors.map((err: any) => err.message).filter(Boolean);
-          throw new Error(fieldIssues.join(' '));
-        }
-        throw new Error(`${walletName} closed before the payment went through. Nothing was charged. Try again or pay by card.`);
-      }
-
-      const sourceId = tokenResult.token;
-
-      // Submit authorized token directly to live backend endpoint
-      const response = await fetch(isRemake ? '/api/ready-made/remake-checkout' : '/api/ready-made/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bagId: selectedBag.id,
-          bagName: selectedBag.name,
-          sourceId,
-          amount: totalAmount,
-          deliveryMethod,
-          shippingFee,
-          customerName: customerName.trim() || undefined,
-          customerEmail: customerEmail.trim() || undefined,
-          customerPhone: customerPhone.trim() || undefined,
-          shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
-          isGift,
-          giftNote: isGift ? giftNote.trim() : '',
-          neededBy: isRemake ? neededBy : '',
-          discountCode: discount?.code || ''
-        })
-      });
-
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || `Failed to complete ${walletName} authorization.`);
-      }
-
-      setOrderCompletedReceipt(data);
-      trackSiteEvent('purchase');
-      setIsProcessingCheckout(false);
-    } catch (err: any) {
-      console.error(`${walletName} Checkout Error:`, err);
-      const errName = String(err?.name || '');
-      if (walletName === 'Afterpay' && /Afterpay/i.test(errName)) {
-        setCheckoutError('Afterpay isn’t available for this total. Please pay by card instead.');
-        setIsProcessingCheckout(false);
-        return;
-      }
-      setCheckoutError(err.message || `Unable to complete payment via ${walletName}.`);
-      setIsProcessingCheckout(false);
     }
+  });
+  const { wallets } = checkout;
+
+  /** Asks the shop for a hold, or for Square's page. The customer reads why when it doesn't work. */
+  const ask = async (what: 'square' | 'hold', path: string, details: Record<string, unknown>, otherwise: string) => {
+    setAsking(what);
+    const reply = await readReply(
+      fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(details), signal: AbortSignal.timeout?.(30_000) })
+    );
+    setAsking('');
+    if (!reply.ok) checkout.say(reply.body?.error || otherwise);
+    return reply.ok ? reply.body : null;
   };
 
-  // Launch live Square Online Checkout Link (Zero Mock / Real Gateway)
-  const handleInitiateSquareCheckout = async (bag: ReadyMadeBag) => {
-    if (isBagOnHold(bag) || !isBagAvailable(bag)) {
-      setCheckoutError(isBagOnHold(bag) ? CHECKOUT_HOLD_MESSAGE : 'This piece isn’t available to purchase right now.');
-      return;
-    }
-    setIsRemake(false);
-    setDiscount(null);
+  // Where the card form can't load, the card is typed on Square's own page instead
+  const payOnSquaresPage = async () => {
+    if (!checkout.hasEverything()) return;
+    const session = await ask('square', '/api/ready-made/checkout-session', order, 'Checkout couldn’t start. Please try again in a moment.');
+    if (!session) return;
+    setAsking('square');
+    setTimeout(() => setAsking(''), 10_000); // whoever comes back with the browser's button finds this page as they left it
+    window.location.href = session.url;
+    sessionStorage.setItem('hc_checkout_hold', JSON.stringify({ bagId: session.bagId, sessionId: session.sessionId }));
+  };
+
+  const holdForPickup = async () => {
+    if (!order.customerEmail && !order.customerPhone) return checkout.say('Add your email or phone so we can arrange your pickup.');
+    const hold = await ask(
+      'hold',
+      '/api/ready-made/reserve',
+      { ...order, bagName: selectedBag?.name, holdDurationDays: HOLD_DAYS },
+      'We didn’t hear back, so we don’t know if it’s held for you. Message us and we’ll check.'
+    );
+    if (!hold) return;
+    setOrderCompletedReceipt({ ...hold, isReservation: true, orderId: hold.reservationId, bagName: selectedBag?.name });
+    takeOne();
+  };
+
+  /** Opens the checkout for a bag, or for one made just like it ("Order it again"). */
+  const openCheckout = (bag: ReadyMadeBag, again = false) => {
+    setIsRemake(again);
     setSelectedBag(bag);
-    setDeliveryMethod('shipping');
-    trackSiteEvent('checkout_open', { bagId: bag.id });
-    setIsGift(false);
-    setGiftNote('');
-    setCheckoutError(null);
-    setOrderCompletedReceipt(null);
-  };
-
-  // Order a sold-out bag again: same drawer, made to order.
-  const handleStartRemake = (bag: ReadyMadeBag) => {
-    setIsRemake(true);
     setDiscount(null);
-    setSelectedBag(bag);
     setDeliveryMethod('shipping');
-    trackSiteEvent('checkout_open', { bagId: bag.id, again: true });
     setIsGift(false);
     setGiftNote('');
     setNeededBy('');
     setAcceptedRemakeTerms(false);
-    setCheckoutError(null);
+    setAsking('');
     setOrderCompletedReceipt(null);
+    trackSiteEvent('checkout_open', { bagId: bag.id, ...(again ? { again } : {}) });
   };
+
+  // While an order is under way the checkout stays open, so nobody has to wonder whether they paid
+  const closeCheckout = () => {
+    if (!checkout.isUnderWay && !asking) setSelectedBag(null);
+  };
+  useEffect(() => {
+    if (!selectedBag) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeCheckout();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // Links from the archive ("?again=1") open the order-again drawer once the bag has loaded.
   const remakeOpenedRef = useRef(false);
@@ -882,235 +597,9 @@ export default function Boutique() {
     if (!wantsRemake || remakeOpenedRef.current || !matchedProductBag) return;
     if (isBagAvailable(matchedProductBag) || isBagOnHold(matchedProductBag) || getBagPrice(matchedProductBag) <= 0) return;
     remakeOpenedRef.current = true;
-    handleStartRemake(matchedProductBag);
+    openCheckout(matchedProductBag, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantsRemake, matchedProductBag]);
-
-  // Same contact checks for the card form and for Apple Pay / Google Pay.
-  const validateCheckoutDetails = (): boolean => {
-    // Validate required contact details with smooth scroll-to-focus
-    if (!customerEmail.trim()) {
-      const emailEl = document.getElementById('customer-email-input');
-      if (emailEl) {
-        emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        emailEl.focus();
-      }
-      setCheckoutError('Add your email so we can send your receipt.');
-      return false;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
-      document.getElementById('customer-email-input')?.focus();
-      setCheckoutError('That email address doesn’t look right. Please check it.');
-      return false;
-    }
-
-    if (deliveryMethod === 'shipping' && !customerName.trim()) {
-      setCheckoutError('Add the name we should put on the parcel.');
-      return false;
-    }
-
-    if (deliveryMethod === 'shipping' && !shippingAddress.trim()) {
-      const addrEl = document.getElementById('shipping-address-input');
-      if (addrEl) {
-        addrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        addrEl.focus();
-      }
-      setCheckoutError('Add the address we should ship to.');
-      return false;
-    }
-
-    if (isRemake && !acceptedRemakeTerms) {
-      document.getElementById('remake-terms')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setCheckoutError('Tick the box to confirm you understand it’s made for you and can’t be refunded.');
-      return false;
-    }
-
-    return true;
-  };
-
-  validateCheckoutRef.current = validateCheckoutDetails;
-  walletPaymentRef.current = handleWalletPayment;
-
-  const handleExecuteSquareCheckout = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedBag) return;
-    if (!isRemake && (isBagOnHold(selectedBag) || !isBagAvailable(selectedBag))) {
-      setCheckoutError(isBagOnHold(selectedBag) ? CHECKOUT_HOLD_MESSAGE : 'This piece isn’t available to purchase right now.');
-      return;
-    }
-
-    setCheckoutError(null);
-
-    if (!validateCheckoutDetails()) return;
-
-    if (isRemake && !(cardInstance && typeof cardInstance.tokenize === 'function')) {
-      setCheckoutError('The card form didn’t load. Refresh the page and try again, or message us and we’ll help.');
-      return;
-    }
-
-    setIsProcessingCheckout(true);
-
-    const price = getBagPrice(selectedBag);
-    const shippingFee = 0;
-    const totalAmount = Math.max(0, price - (discount?.amountOff || 0)) + shippingFee + (isGift ? GIFT_FEE : 0);
-
-    try {
-      // 1. If in-app Square card instance is mounted, tokenize first!
-      if (cardInstance && typeof cardInstance.tokenize === 'function') {
-        const tokenResult = await cardInstance.tokenize();
-        if (tokenResult.status !== 'OK' || !tokenResult.token) {
-          let formatted = 'Enter your card number, expiry date and security code.';
-          if (tokenResult.errors && Array.isArray(tokenResult.errors) && tokenResult.errors.length > 0) {
-            const fieldIssues = tokenResult.errors.map((err: any) => {
-              const msg = (err.message || '').replace(/\.$/, '');
-              return msg;
-            }).filter(Boolean);
-            if (fieldIssues.length > 0) {
-              formatted = `Check your card details: ${fieldIssues.join(', ')}.`;
-            }
-          }
-          setCheckoutError(formatted);
-          setIsProcessingCheckout(false);
-          const cardEl = document.getElementById('card-container');
-          if (cardEl) {
-            cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-          return;
-        }
-
-        const sourceId = tokenResult.token;
-
-        // Call direct ready-made boutique checkout endpoint
-        const response = await fetch(isRemake ? '/api/ready-made/remake-checkout' : '/api/ready-made/checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            bagId: selectedBag.id,
-            bagName: selectedBag.name,
-            sourceId,
-            amount: totalAmount,
-            deliveryMethod,
-            shippingFee,
-            customerName: customerName.trim() || undefined,
-            customerEmail: customerEmail.trim() || undefined,
-            customerPhone: customerPhone.trim() || undefined,
-            shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
-            isGift,
-            giftNote: isGift ? giftNote.trim() : '',
-            neededBy: isRemake ? neededBy : '',
-            discountCode: discount?.code || ''
-          })
-        });
-
-        const data = await response.json();
-        if (!response.ok || !data.success) {
-          throw new Error(data.error || 'Your card wasn’t charged. Please check the details and try again.');
-        }
-
-        // Show receipt in modal
-        setOrderCompletedReceipt(data);
-        trackSiteEvent('purchase');
-        setIsProcessingCheckout(false);
-        return;
-      }
-
-      // 2. Fallback to hosted Square Checkout Link if card element was bypassed
-        const response = await fetch('/api/ready-made/checkout-session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: [
-            {
-              id: selectedBag.id,
-              name: selectedBag.name,
-              price: price,
-              quantity: 1
-            }
-          ],
-          bagId: selectedBag.id,
-          bagName: selectedBag.name,
-          unitPrice: price,
-          shippingFee: shippingFee,
-          deliveryMethod: deliveryMethod,
-          customerName: customerName.trim() || undefined,
-          customerEmail: customerEmail.trim() || undefined,
-          customerPhone: customerPhone.trim() || undefined,
-          shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
-          isGift,
-          giftNote: isGift ? giftNote.trim() : '',
-          discountCode: discount?.code || '',
-          successUrl: `${window.location.origin}/boutique?status=order_confirmed&order_id={CHECKOUT_ORDER_ID}`,
-          cancelUrl: `${window.location.origin}/boutique`
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success || !data.url) {
-        throw new Error(data.error || 'Checkout couldn’t start. Please try again in a moment.');
-      }
-
-      if (data.sessionId && data.bagId) {
-        sessionStorage.setItem('hc_checkout_hold', JSON.stringify({ bagId: data.bagId, sessionId: data.sessionId }));
-      }
-
-      // Redirect directly to Square hosted payment rail
-      window.location.href = data.url;
-    } catch (err: any) {
-      console.warn('Square Checkout Notice:', err.message || err);
-      setCheckoutError(
-        err.message || 'We couldn’t reach Square. Please try again in a moment.'
-      );
-      setIsProcessingCheckout(false);
-    }
-  };
-
-  // Handle Atelier Reservation for Dallas Studio Pickup (Dallas, TX 75219)
-  const handleReserveBag = async () => {
-    if (!selectedBag) return;
-    if (!customerEmail.trim() && !customerPhone.trim()) {
-      setCheckoutError('Add your email or phone so we can arrange your pickup.');
-      return;
-    }
-
-    setIsReserving(true);
-    setCheckoutError(null);
-
-    try {
-      const response = await fetch('/api/ready-made/reserve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bagId: selectedBag.id,
-          bagName: selectedBag.name,
-          customerName: customerName.trim() || undefined,
-          customerEmail: customerEmail.trim() || undefined,
-          customerPhone: customerPhone.trim() || undefined,
-          holdDurationDays: HOLD_DAYS,
-          isGift,
-          giftNote: isGift ? giftNote.trim() : ''
-        })
-      });
-
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'We couldn’t place the hold. Please try again.');
-      }
-
-      setOrderCompletedReceipt({
-        ...data,
-        isReservation: true,
-        orderId: data.reservationId,
-        bagName: selectedBag.name
-      });
-      setIsReserving(false);
-    } catch (err: any) {
-      console.error('Studio Reservation Error:', err);
-      setCheckoutError(err.message || 'We couldn’t place the hold. Please try again.');
-      setIsReserving(false);
-    }
-  };
 
   // Product Schema.org JSON-LD for Search Engine Rich Snippets (Prices & InStock availability)
   const productSchemaJson = useMemo(
@@ -1433,7 +922,7 @@ export default function Boutique() {
                                 <button
                                   type="button"
                                   data-testid="order-again-btn"
-                                  onClick={() => handleStartRemake(bag)}
+                                  onClick={() => openCheckout(bag, true)}
                                   className="w-full mx-btn mx-btn--ink !min-h-[54px] cursor-pointer"
                                 >
                                   Order it again, ${price.toFixed(2)}
@@ -1471,7 +960,7 @@ export default function Boutique() {
                             <button
                               type="button"
                               data-testid="product-acquire-btn"
-                              onClick={() => handleInitiateSquareCheckout(bag)}
+                              onClick={() => openCheckout(bag)}
                               className="w-full mx-btn mx-btn--ink !min-h-[54px] cursor-pointer"
                             >
                               <span>Buy now</span>
@@ -1480,7 +969,7 @@ export default function Boutique() {
                               key={bag.id}
                               name={stripBagNameArticle(String(bag.name || ''))}
                               price={price}
-                              onBuy={() => handleInitiateSquareCheckout(bag)}
+                              onBuy={() => openCheckout(bag)}
                             />
                           </>
                         )}
@@ -1698,7 +1187,7 @@ export default function Boutique() {
                             id={`purchase-btn-${bag.id}`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleInitiateSquareCheckout(bag);
+                              openCheckout(bag);
                             }}
                             className="mx-card__buy w-full max-w-[220px] min-h-[44px] inline-flex items-center justify-center border border-[#1C1814]/80 mx-label !text-[10px] text-[#1C1814] transition-colors hover:bg-[#1C1814] hover:text-[#F5F0E8] focus-visible:bg-[#1C1814] focus-visible:text-[#F5F0E8]"
                           >
@@ -1749,7 +1238,7 @@ export default function Boutique() {
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedBag(null);
+            if (e.target === e.currentTarget) closeCheckout();
           }}
         >
           <div className="bg-[#F5F0E8] text-[#1C1814] w-full max-w-lg h-[92dvh] sm:h-[85dvh] max-h-[720px] shadow-2xl border border-stone-200 overflow-hidden mx-drawer__panel flex flex-col">
@@ -1762,8 +1251,9 @@ export default function Boutique() {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedBag(null)}
-                className="w-8 h-8 rounded-full border border-stone-200 flex items-center justify-center hover:bg-stone-100 transition-colors cursor-pointer"
+                onClick={closeCheckout}
+                disabled={checkout.isUnderWay || Boolean(asking)}
+                className="w-8 h-8 rounded-full border border-stone-200 flex items-center justify-center hover:bg-stone-100 transition-colors cursor-pointer disabled:opacity-40"
                 aria-label="Close"
               >
                 <X size={16} />
@@ -1786,9 +1276,18 @@ export default function Boutique() {
                 }}
               />
             ) : (
-              <form noValidate onSubmit={handleExecuteSquareCheckout} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-                {/* Scrollable Form Body */}
-                <div className="p-4 sm:p-6 space-y-5 overflow-y-auto overscroll-contain flex-1 min-h-0" data-testid="checkout-scroll">
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (checkout.form === 'failed') void payOnSquaresPage();
+                  else checkout.submit();
+                }}
+                className="flex flex-col flex-1 min-h-0 overflow-hidden"
+              >
+                <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0" data-testid="checkout-scroll">
+                  {/* What is being paid for stays as it is until the payment is settled */}
+                  <fieldset disabled={checkout.step !== 'idle' || Boolean(asking)} className="min-w-0 space-y-5 disabled:opacity-60 transition-opacity">
                   {/* Selected Bag Preview */}
                   <div className="flex gap-4 p-3.5 bg-white border border-[#1C1814]/10 rounded-xl">
                     <img
@@ -1870,10 +1369,11 @@ export default function Boutique() {
                   {/* Customer Info (Pre-populates Square checkout) */}
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                      <label htmlFor="customer-name-input" className="block text-[13px] font-medium text-[#1C1814] mb-1">
                         {deliveryMethod === 'shipping' ? 'Full name' : 'Name'}
                       </label>
                       <input
+                        id="customer-name-input"
                         type="text"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
@@ -1884,7 +1384,7 @@ export default function Boutique() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                        <label htmlFor="customer-email-input" className="block text-[13px] font-medium text-[#1C1814] mb-1">
                           Email
                         </label>
                         <input
@@ -1899,10 +1399,11 @@ export default function Boutique() {
                       </div>
 
                       <div>
-                        <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                        <label htmlFor="customer-phone-input" className="block text-[13px] font-medium text-[#1C1814] mb-1">
                           Phone (optional)
                         </label>
                         <input
+                          id="customer-phone-input"
                           type="tel"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
@@ -1914,7 +1415,7 @@ export default function Boutique() {
 
                     {deliveryMethod === 'shipping' && (
                       <div>
-                        <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                        <label htmlFor="shipping-address-input" className="block text-[13px] font-medium text-[#1C1814] mb-1">
                           Shipping address
                         </label>
                         <input
@@ -1991,6 +1492,7 @@ export default function Boutique() {
                       </div>
                       <label id="remake-terms" className="flex items-start gap-3 p-3.5 bg-white border border-[#1C1814]/10 rounded-xl cursor-pointer">
                         <input
+                          id="remake-terms-tick"
                           type="checkbox"
                           data-testid="remake-terms"
                           checked={acceptedRemakeTerms}
@@ -2008,14 +1510,13 @@ export default function Boutique() {
                   {/* 1-Click Digital Wallets (Square Apple Pay, Google Pay & Afterpay).
                       The containers are always in the page so Square can attach its buttons;
                       they take no space until something is attached. */}
-                  <div className={isApplePayAvailable || googlePayInstance || afterpayInstance ? 'pt-1' : ''} data-testid="wallet-buttons">
-                      {isApplePayAvailable && (
+                  <div className={wallets.apple || wallets.google || wallets.afterpay ? 'pt-1' : ''} data-testid="wallet-buttons">
+                      {wallets.apple && (
                         <div id="apple-pay-button" className="w-full mb-3">
                           <button
                             type="button"
                             id="btn-apple-pay-boutique"
-                            onClick={handleApplePayDirect}
-                            disabled={isProcessingCheckout}
+                            onClick={checkout.payWithApple}
                             data-testid="apple-pay-button"
                             style={{ borderRadius: 6 }}
                             className="w-full h-10 bg-black text-white flex items-center justify-center gap-[5px] hover:bg-black/90 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer font-['-apple-system','BlinkMacSystemFont','SF_Pro_Text','Helvetica_Neue',Arial,sans-serif]"
@@ -2032,12 +1533,12 @@ export default function Boutique() {
                       )}
                       <div id="google-pay-button" className="w-full [&:not(:empty)]:mb-3"></div>
                       <div id="afterpay-button" className="w-full [&:not(:empty)]:mb-1" data-testid="afterpay-button"></div>
-                      {afterpayInstance && (
+                      {wallets.afterpay && (
                         <p className="text-[12px] leading-relaxed text-center text-[#6B5D4F] mb-3">
                           Split the total into 4 payments with Afterpay. Afterpay decides who qualifies.
                         </p>
                       )}
-                      {(isApplePayAvailable || googlePayInstance || afterpayInstance) && (
+                      {(wallets.apple || wallets.google || wallets.afterpay) && (
                         <div className="text-[13px] text-center text-[#6B5D4F] my-4">
                           Or pay by card
                         </div>
@@ -2045,28 +1546,24 @@ export default function Boutique() {
                   </div>
 
                   {/* Square Web Payments Card Authorization */}
-                  <div className="space-y-2.5 pt-1">
+                  <div className={isRemake && checkout.form === 'failed' ? 'hidden' : 'space-y-2.5 pt-1'}>
                     <label className="block text-[13px] font-medium text-[#1C1814]">
                       Card details
                     </label>
-                    <div className={`p-3.5 bg-white border rounded-xl transition-colors ${
-                      checkoutError ? 'border-red-300 ring-1 ring-red-200' : 'border-stone-200'
-                    }`}>
-                      {isSquareInitializing && (
-                        <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#1C1814]/60">
+                    <div className="p-3.5 bg-white border border-stone-200 rounded-xl">
+                      {checkout.form === 'loading' && (
+                        <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#1C1814]/60" role="status">
                           <div className="w-3.5 h-3.5 border-2 border-[#1C1814]/20 border-t-[#7A5D33] rounded-full animate-spin" />
                           <span>Loading the secure card form…</span>
                         </div>
                       )}
-                      {!isSquareInitializing && !cardInstance && (
+                      {checkout.form === 'failed' && (
                         <p className="py-2 text-[13px] leading-relaxed text-[#4A4037]">
                           You’ll enter your card on Square’s secure payment page next.
                         </p>
                       )}
-                      <div id="card-container" className={cardInstance || isSquareInitializing ? 'min-h-[85px]' : ''} />
+                      <div id="card-container" className={checkout.form === 'failed' ? 'hidden' : 'min-h-[85px]'} />
                     </div>
-
-
                   </div>
 
                   {/* Order Total Breakdown */}
@@ -2112,17 +1609,12 @@ export default function Boutique() {
                     </p>
                     <TermsNotice />
                   </div>
+                  </fieldset>
                 </div>
 
                 {/* Pinned Sticky Footer - ALWAYS 100% VISIBLE ON SCREEN */}
                 <div className="p-3.5 sm:p-4 border-t border-[#1C1814]/10 bg-white shrink-0 space-y-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
-                  {/* Real-time Inline Error in Footer */}
-                  {checkoutError && (
-                    <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 leading-snug flex items-center gap-2 animate-in fade-in duration-200">
-                      <Info size={14} className="text-red-600 shrink-0" />
-                      <span className="font-medium text-xs line-clamp-2">{checkoutError}</span>
-                    </div>
-                  )}
+                  <CheckoutNotice checkout={checkout} about={selectedBag.name} hasSquaresPage={!isRemake} className="rounded-lg" />
 
                   {/* Due Summary Line */}
                   <div className="flex items-center justify-between text-xs px-1">
@@ -2142,25 +1634,21 @@ export default function Boutique() {
                   <button
                     type="submit"
                     id="authorize-card-payment-btn"
-                    disabled={isProcessingCheckout || isSquareInitializing || isReserving}
+                    disabled={checkout.isBusy || checkout.form === 'loading' || (isRemake && checkout.form === 'failed') || Boolean(asking)}
                     className="w-full mx-btn mx-btn--ink !min-h-[52px] disabled:opacity-50 cursor-pointer"
                   >
-                    {isProcessingCheckout ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
-                        <span>Processing payment…</span>
-                      </>
-                    ) : isSquareInitializing ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
-                        <span>Loading secure checkout…</span>
-                      </>
+                    {checkout.isBusy || checkout.form === 'loading' || asking === 'square' ? (
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
                     ) : (
-                      <>
-                        <ShieldCheck size={15} className="shrink-0 text-[#C9B38C]" />
-                        <span>{(() => { const due = dueTotal.toFixed(2); return cardInstance ? `Pay $${due}` : `Continue to payment, $${due}`; })()}</span>
-                      </>
+                      <ShieldCheck size={15} className="shrink-0 text-[#C9B38C]" />
                     )}
+                    <span>
+                      {checkout.buttonText
+                        ?? (checkout.form === 'loading' ? 'Loading secure checkout…'
+                          : asking === 'square' ? 'Opening Square…'
+                          : checkout.form === 'failed' && !isRemake ? `Continue to payment, ${dollars(dueTotal)}`
+                          : `Pay ${dollars(dueTotal)}`)}
+                    </span>
                   </button>
 
                   {/* Secondary Action: Reserve for Studio Pickup & Security Disclaimer */}
@@ -2168,11 +1656,11 @@ export default function Boutique() {
                     {deliveryMethod === 'pickup' && !isRemake && (
                     <button
                       type="button"
-                      onClick={handleReserveBag}
-                      disabled={isProcessingCheckout || isSquareInitializing || isReserving}
+                      onClick={holdForPickup}
+                      disabled={checkout.step !== 'idle' || Boolean(asking)}
                       className="text-[13px] text-[#1C1814]/80 hover:text-[#7A5D33] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-40 min-h-[44px]"
                     >
-                      {isReserving ? 'Holding it…' : 'Hold it and pay at pickup'}
+                      {asking === 'hold' ? 'Holding it…' : 'Hold it and pay at pickup'}
                     </button>
                     )}
                     <div className="flex items-center gap-1.5 text-[#1C1814]/70 text-[12px]">

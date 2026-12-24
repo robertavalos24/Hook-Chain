@@ -2,8 +2,8 @@ import { orderMaterial } from "../src/lib/saleMaterial";
 import { isSaleId, listInWords, newSaleId } from "../src/lib/registerSale";
 import { SQUARE_NOTE } from "../src/lib/squareNotes";
 import { customerEmailOnFile } from "../src/lib/orderStatusEmail";
-import { lockBagsForRegister, registerBagProblem, type SoldBag } from "./bagCounts";
-import { leatherRegisterProblem, lockLeatherForRegister } from "./leatherSales";
+import { lockBagsForSale, registerBagProblem, type SoldBag } from "./bagCounts";
+import { leatherRegisterProblem, lockLeatherForSale } from "./leatherSales";
 import { chargeCard, type SquareAccount } from "./squareCharge";
 import { within } from "../src/lib/timeLimit";
 
@@ -74,8 +74,8 @@ function saveSale(db: Db, sale: any, cart: any[]): Promise<{ order: any; sold: S
   return db.runTransaction(async (transaction) => {
     const there = await transaction.get(ref);
     if (there.exists) return { order: there.data(), sold: [], isNew: false };
-    const crochet = await lockBagsForRegister(db, transaction, cart);
-    const leather = await lockLeatherForRegister(db, transaction, cart);
+    const crochet = await lockBagsForSale(db, transaction, cart);
+    const leather = await lockLeatherForSale(db, transaction, cart);
     const marketRef = sale.marketId ? db.collection("markets").doc(sale.marketId) : null;
     const market = marketRef && (await transaction.get(marketRef)).data();
 

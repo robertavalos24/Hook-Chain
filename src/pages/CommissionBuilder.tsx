@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as ReactDOM from 'react-dom/client';
-import { useLocation, Link, BrowserRouter } from 'react-router-dom';
+import { useLocation, useNavigate, Link, BrowserRouter } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Sliders, Sparkles, ShieldCheck } from 'lucide-react';
-import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
@@ -11,19 +10,17 @@ import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
+import type { PaidOrder } from '../lib/cardPayment';
+import CheckoutNotice, { StillNeeded } from '../components/shop/CheckoutNotice';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
+import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
 import TermsNotice from '../components/shop/TermsNotice';
 import { withoutThe } from '../lib/customStyles';
 import { amountOf, isExtraCostYarn, yarnSurchargeFor } from '../lib/yarnPricing';
-import { shortDollars } from '../lib/money';
+import { dollars, shortDollars } from '../lib/money';
+import { emailNeeds, useCheckout } from '../lib/useCheckout';
 import { joinWaitlist } from '../lib/waitlist';
 import { buildPhotoLibrary, chelseaVariantOf, featuresIn, modelOf, photosInColour, pickPreviewPhoto, previewCaption, type BagFeature, type PreviewChoice } from '../lib/previewPhotos';
-
-declare global {
-  interface Window {
-    Square?: any;
-  }
-}
 
 export interface SilhouetteVariant {
   id: string;
@@ -712,14 +709,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     }
   };
 
-  // Square live checkout state
-  const [isSquareMounted, setIsSquareMounted] = useState<boolean>(false);
-  const [squareCardInstance, setSquareCardInstance] = useState<any>(null);
-  const [isApplePayAvailable, setIsApplePayAvailable] = useState<boolean>(false);
-  const [isGooglePayAvailable, setIsGooglePayAvailable] = useState<boolean>(false);
-  const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [paymentSuccessId, setPaymentSuccessId] = useState<string | null>(null);
+  const [acceptedNoRefund, setAcceptedNoRefund] = useState(false);
+  const [receipt, setReceipt] = useState<PaidOrder | null>(null);
+  const navigate = useNavigate();
 
   // Mobile invoice & preview collapse state
   const [isMobileInvoiceOpen, setIsMobileInvoiceOpen] = useState<boolean>(false);
@@ -1402,17 +1394,17 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     choice: string;
   } | null>(null);
 
-  const choice = JSON.stringify({
+  const chosen = {
     styleId: selectedModel.id,
     baseModel: selectedModel.name,
     variation: selectedVariant?.name || '',
     yarnId: selectedYarn.id,
     selectedColor,
     selectedBreakdown,
-    discountCode: discount?.code || '',
-    // The email it was applied with; checkout checks the one in the form before charging.
-    customerEmail: discount?.email || ''
-  });
+    discountCode: discount?.code || ''
+  };
+  // The email it was applied with; checkout checks the one in the form before charging.
+  const choice = JSON.stringify({ ...chosen, customerEmail: discount?.email || '' });
 
   useEffect(() => {
     if (!selectedModel.id) return;
@@ -1795,176 +1787,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     });
   }, [displayedYarns, selectedYarn.id]);
 
-  // Mount Square Web Payments SDK dynamically on checkout step with strict lifecycle teardown
-  const activeCardRef = useRef<any>(null);
-  const activeApplePayRef = useRef<any>(null);
-  const activeGooglePayRef = useRef<any>(null);
-
-  useEffect(() => {
-    // If navigated away from checkout, cleanly destroy active instances and reset state
-    if (currentStepIndex !== checkoutStepIndex) {
-      if (activeCardRef.current) {
-        try {
-          activeCardRef.current.destroy();
-        } catch (e) {
-          console.warn('Square card destroy notice:', e);
-        }
-        activeCardRef.current = null;
-      }
-      if (activeGooglePayRef.current) {
-        try {
-          activeGooglePayRef.current.destroy();
-        } catch (e) {}
-        activeGooglePayRef.current = null;
-      }
-      activeApplePayRef.current = null;
-      setSquareCardInstance(null);
-      setIsSquareMounted(false);
-      setIsApplePayAvailable(false);
-      setIsGooglePayAvailable(false);
-      return;
-    }
-
-    let isMounted = true;
-    let localCard: any = null;
-    let localApplePay: any = null;
-    let localGooglePay: any = null;
-
-    async function attachSquare() {
-      try {
-        const container = document.getElementById('card-container');
-        if (!container || !isMounted) return;
-
-        // Clear container to prevent residual DOM elements
-        container.innerHTML = '';
-
-        const { payments } = await initializeSquarePayments();
-        const resolvedPayments = payments && typeof payments.then === 'function'
-          ? await payments
-          : payments;
-
-        if (!resolvedPayments) {
-          console.warn('Square payments instance is not available.');
-          return;
-        }
-
-        // 1. Initialize dynamic PaymentRequest for digital wallets
-        let paymentRequest: any = null;
-        if (typeof resolvedPayments.paymentRequest === 'function') {
-          try {
-            paymentRequest = resolvedPayments.paymentRequest({
-              countryCode: 'US',
-              currencyCode: 'USD',
-              total: {
-                amount: Math.max(1, depositAmount).toFixed(2),
-                label: `50% Studio Deposit: ${selectedModel.name || 'Custom Commission'}`
-              }
-            });
-          } catch (prErr) {
-            console.warn('Square paymentRequest initialization notice:', prErr);
-          }
-        }
-
-        // 2. Initialize Apple Pay if supported by device/browser
-        if (paymentRequest && typeof resolvedPayments.applePay === 'function') {
-          try {
-            const applePay = await resolvedPayments.applePay(paymentRequest);
-            if (isMounted) {
-              localApplePay = applePay;
-              activeApplePayRef.current = applePay;
-              setIsApplePayAvailable(true);
-            }
-          } catch (apErr) {
-            console.info('Apple Pay is not available on this client/device:', apErr);
-            setIsApplePayAvailable(false);
-          }
-        }
-
-        // 3. Initialize Google Pay if supported
-        if (paymentRequest && typeof resolvedPayments.googlePay === 'function') {
-          try {
-            const gpayContainer = document.getElementById('google-pay-button');
-            const googlePay = await resolvedPayments.googlePay(paymentRequest);
-            if (isMounted) {
-              localGooglePay = googlePay;
-              activeGooglePayRef.current = googlePay;
-              setIsGooglePayAvailable(true);
-
-              if (gpayContainer && typeof googlePay.attach === 'function') {
-                try {
-                  gpayContainer.innerHTML = '';
-                  await googlePay.attach('#google-pay-button');
-                } catch (attachErr) {
-                  console.warn('Google Pay DOM attach notice:', attachErr);
-                }
-              }
-            }
-          } catch (gpErr) {
-            console.info('Google Pay is not available on this client/device:', gpErr);
-            setIsGooglePayAvailable(false);
-          }
-        }
-
-        // 4. Initialize manual card input element
-        if (typeof resolvedPayments.card === 'function') {
-          const card = await resolvedPayments.card();
-          localCard = card;
-
-          if (container && isMounted) {
-            await card.attach('#card-container');
-            if (isMounted) {
-              activeCardRef.current = card;
-              setSquareCardInstance(card);
-              setIsSquareMounted(true);
-            } else {
-              await card.destroy();
-            }
-          } else {
-            await card.destroy();
-          }
-        }
-      } catch (e: any) {
-        console.error('Square SDK attachment error:', e);
-      }
-    }
-
-    const timer = setTimeout(attachSquare, 300);
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-      if (localGooglePay) {
-        try {
-          localGooglePay.destroy();
-        } catch (e) {}
-        localGooglePay = null;
-      }
-      if (localApplePay) {
-        try {
-          localApplePay.destroy();
-        } catch (e) {}
-        localApplePay = null;
-      }
-      if (localCard) {
-        try {
-          localCard.destroy();
-        } catch (e) {}
-        localCard = null;
-      }
-      if (activeCardRef.current) {
-        try {
-          activeCardRef.current.destroy();
-        } catch (e) {}
-        activeCardRef.current = null;
-      }
-      activeApplePayRef.current = null;
-      activeGooglePayRef.current = null;
-      setSquareCardInstance(null);
-      setIsSquareMounted(false);
-      setIsApplePayAvailable(false);
-      setIsGooglePayAvailable(false);
-    };
-  }, [currentStepIndex, checkoutStepIndex, depositAmount, selectedModel.name]);
-
   const handleModelSelect = (model: BaseSilhouette) => {
     setSelectedModel(model);
     setActiveGalleryAngleIndex(-1);
@@ -2095,286 +1917,35 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     }, 40);
   };
 
-  const [acceptedNoRefund, setAcceptedNoRefund] = useState(false);
-
-  const handleLivePayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPaymentError(null);
-
-    if (!acceptedNoRefund) {
-      setPaymentError('Please tick the box to confirm you understand custom orders can’t be refunded.');
-      return;
-    }
-
-    if (!customerInfo.firstName || !customerInfo.lastName || !customerInfo.email) {
-      setPaymentError('Add your first name, last name and email so we can send your receipt.');
-      return;
-    }
-
-    setIsProcessingPayment(true);
-
-    try {
-      let paymentToken = '';
-
-      if (squareCardInstance) {
-        const tokenResult = await squareCardInstance.tokenize();
-        if (tokenResult.status === 'OK') {
-          paymentToken = tokenResult.token;
-        } else {
-          throw new Error(tokenResult.errors?.[0]?.message || 'Card authorization failed.');
-        }
-      }
-
-      if (!paymentToken) {
-        throw new Error('Please input complete card details to authorize your commission.');
-      }
-
-      // Format custom selections and detailed notes for Atelier production schedule
-      const specsSummary = selectedBreakdown.map((b) => `${b.title}: ${b.name}${b.price > 0 ? ` (+$${b.price.toFixed(2)})` : ''}`).join(' • ');
-      const detailedNotes = [
-        customerInfo.notes ? `Patron Notes: ${customerInfo.notes}` : '',
-        `Colorway: ${selectedColor} (${(selectedYarn?.surcharge || 0) > 0 ? 'Premium +$' + selectedYarn.surcharge.toFixed(2) : 'Standard Included'})`,
-        specsSummary ? `Specifications: ${specsSummary}` : ''
-      ].filter(Boolean).join(' | ');
-
-      const variantTitle = selectedVariant ? selectedVariant.name : '';
-      const fullBagName = variantTitle
-        ? (variantTitle.toLowerCase().includes(selectedModel.name.toLowerCase().replace(/^the\s+/i, ''))
-            ? variantTitle
-            : `${selectedModel.name} (${variantTitle})`)
-        : selectedModel.name;
-
-      const isClutch = selectedModel.id.toLowerCase().includes('clutch') || selectedModel.name.toLowerCase().includes('clutch');
-      const baselineSkeins = isClutch ? 1.8 : 2.8;
-      const unitCost = Number(selectedYarn?.unitCost || 7.00);
-      const yarnCost = Number((baselineSkeins * unitCost).toFixed(2));
-      const hardwareCost = isClutch ? 5.41 : 8.50;
-      const totalCOGS = Number((yarnCost + hardwareCost).toFixed(2));
-      const grossProfit = Number((totalInvestment - totalCOGS).toFixed(2));
-      const marginPct = totalInvestment > 0 ? Number(((grossProfit / totalInvestment) * 100).toFixed(1)) : 0;
-
-      const orderPayload = {
-        id: `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        customerName: `${customerInfo.firstName} ${customerInfo.lastName}`.trim(),
+  const checkout = useCheckout({
+    opened: currentStepIndex === checkoutStepIndex && !receipt ? selectedModel.id : '',
+    due: depositAmount,
+    label: `${bagDisplayName(selectedModel.name, selectedVariant?.name)}${payFull ? '' : ', deposit'}`,
+    places: { card: 'card-container', google: 'google-pay-button' },
+    needs: [
+      [!customerInfo.firstName.trim(), 'Add your first name.', 'custom-first-name'],
+      [!customerInfo.lastName.trim(), 'Add your last name.', 'custom-last-name'],
+      ...emailNeeds(customerInfo.email, 'custom-email'),
+      [!acceptedNoRefund, 'Tick the box to confirm you understand it’s made for you and can’t be refunded.', 'custom-no-refund']
+    ],
+    payment: {
+      kind: 'custom',
+      order: {
+        ...chosen,
+        customerName: `${customerInfo.firstName.trim()} ${customerInfo.lastName.trim()}`,
         customerEmail: customerInfo.email.trim(),
-        model: fullBagName,
-        styleId: selectedModel.id,
-        baseModel: selectedModel.name,
-        variation: variantTitle || null,
-        bagName: `Custom Commission: ${fullBagName}`,
-        basePrice: selectedVariant?.retailPrice || selectedModel.price,
-        totalPrice: totalInvestment,
-        total: totalInvestment,
-        depositPaid: depositAmount,
-        amountPaid: depositAmount,
-        remainingBalance: remainingBalanceAmount,
-        balanceDue: remainingBalanceAmount,
-        depositPercent,
-        color: selectedColor,
-        selectedColor,
-        yarnId: selectedYarn?.id || null,
-        yarnName: selectedColor,
-        yarnTier: (selectedYarn?.surcharge || 0) > 0 ? 'Premium' : 'Standard',
-        yarnSurcharge: selectedYarn?.surcharge || 0,
-        cogs: {
-          yarnCost,
-          hardwareCost,
-          totalCOGS,
-          grossProfit,
-          marginPct,
-          baselineSkeins,
-          yarnUnitCost: unitCost
-        },
-        customSelections: stepSelections,
-        customizations: selectedBreakdown,
-        selectedBreakdown,
-        customNotes: detailedNotes,
-        notes: detailedNotes,
-        origin: 'Commission_Builder',
-        payFull,
+        customerNotes: customerInfo.notes.trim(),
         neededBy,
-        discountCode: discount?.code || '',
-        timestamp: new Date().toISOString()
-      };
-
-      // 1. Primary Atomic Checkout Endpoint
-      const response = await fetch('/api/commission/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceId: paymentToken,
-          amount: depositAmount,
-          commissionOrder: orderPayload
-        })
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Studio payment authorization failed.');
+        payFull
+      },
+      onPaid: (order) => {
+        setReceipt(order);
+        setTimeout(scrollToActiveStep, 40);
       }
-
-      setPaymentSuccessId(result.orderId || orderPayload.id);
-    } catch (err: any) {
-      setPaymentError(err.message || 'Payment system error. Please review your credentials.');
-    } finally {
-      setIsProcessingPayment(false);
     }
-  };
-
-  const handleWalletPayment = async (paymentToken: string, walletName: string = 'Digital Wallet') => {
-    setIsProcessingPayment(true);
-    setPaymentError(null);
-
-    try {
-      const patronFirst = customerInfo.firstName.trim() || walletName;
-      const patronLast = customerInfo.lastName.trim() || 'Patron';
-      const patronEmail = customerInfo.email.trim() || 'patron@hookandchain.co';
-
-      const specsSummary = selectedBreakdown.map((b) => `${b.title}: ${b.name}${b.price > 0 ? ` (+$${b.price.toFixed(2)})` : ''}`).join(' • ');
-      const detailedNotes = [
-        customerInfo.notes ? `Patron Notes: ${customerInfo.notes}` : '',
-        `Authorized Via: ${walletName}`,
-        `Colorway: ${selectedColor} (${(selectedYarn?.surcharge || 0) > 0 ? 'Premium +$' + selectedYarn.surcharge.toFixed(2) : 'Standard Included'})`,
-        specsSummary ? `Specifications: ${specsSummary}` : ''
-      ].filter(Boolean).join(' | ');
-
-      const variantTitle = selectedVariant ? selectedVariant.name : '';
-      const fullBagName = variantTitle
-        ? (variantTitle.toLowerCase().includes(selectedModel.name.toLowerCase().replace(/^the\s+/i, ''))
-            ? variantTitle
-            : `${selectedModel.name} (${variantTitle})`)
-        : selectedModel.name;
-
-      const isClutch = selectedModel.id.toLowerCase().includes('clutch') || selectedModel.name.toLowerCase().includes('clutch');
-      const baselineSkeins = isClutch ? 1.8 : 2.8;
-      const unitCost = Number(selectedYarn?.unitCost || 7.00);
-      const yarnCost = Number((baselineSkeins * unitCost).toFixed(2));
-      const hardwareCost = isClutch ? 5.41 : 8.50;
-      const totalCOGS = Number((yarnCost + hardwareCost).toFixed(2));
-      const grossProfit = Number((totalInvestment - totalCOGS).toFixed(2));
-      const marginPct = totalInvestment > 0 ? Number(((grossProfit / totalInvestment) * 100).toFixed(1)) : 0;
-
-      const orderPayload = {
-        id: `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        customerName: `${patronFirst} ${patronLast}`.trim(),
-        customerEmail: patronEmail,
-        model: fullBagName,
-        styleId: selectedModel.id,
-        baseModel: selectedModel.name,
-        variation: variantTitle || null,
-        bagName: `Custom Commission: ${fullBagName}`,
-        basePrice: selectedVariant?.retailPrice || selectedModel.price,
-        totalPrice: totalInvestment,
-        total: totalInvestment,
-        depositPaid: depositAmount,
-        amountPaid: depositAmount,
-        remainingBalance: remainingBalanceAmount,
-        balanceDue: remainingBalanceAmount,
-        depositPercent,
-        color: selectedColor,
-        selectedColor,
-        yarnId: selectedYarn?.id || null,
-        yarnName: selectedColor,
-        yarnTier: (selectedYarn?.surcharge || 0) > 0 ? 'Premium' : 'Standard',
-        yarnSurcharge: selectedYarn?.surcharge || 0,
-        cogs: {
-          yarnCost,
-          hardwareCost,
-          totalCOGS,
-          grossProfit,
-          marginPct,
-          baselineSkeins,
-          yarnUnitCost: unitCost
-        },
-        customSelections: stepSelections,
-        customizations: selectedBreakdown,
-        selectedBreakdown,
-        customNotes: detailedNotes,
-        notes: detailedNotes,
-        origin: 'Commission_Builder',
-        tenderType: walletName.toLowerCase().replace(/\s+/g, '_'),
-        payFull,
-        neededBy,
-        discountCode: discount?.code || '',
-        timestamp: new Date().toISOString()
-      };
-
-      // Dispatch payment to public customer commission checkout endpoint
-      let finalOrderId = orderPayload.id;
-      const response = await fetch('/api/commission/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceId: paymentToken,
-          amount: depositAmount,
-          commissionOrder: orderPayload
-        })
-      });
-
-      const result = await response.json();
-      if (!response.ok || !result.success) {
-        throw new Error(result.error || `${walletName} payment authorization failed.`);
-      }
-      finalOrderId = result.orderId || orderPayload.id;
-
-      setPaymentSuccessId(finalOrderId);
-    } catch (err: any) {
-      setPaymentError(err.message || `${walletName} authorization failed. Please try card authorization.`);
-    } finally {
-      setIsProcessingPayment(false);
-    }
-  };
-
-  const handleApplePayClick = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (!acceptedNoRefund) {
-      setPaymentError('Please tick the box to confirm you understand custom orders can’t be refunded.');
-      return;
-    }
-    if (!activeApplePayRef.current) {
-      setPaymentError('Apple Pay is not available on this browser or requires Safari on iOS/macOS. Please use the card authorization below.');
-      return;
-    }
-    try {
-      setIsProcessingPayment(true);
-      setPaymentError(null);
-      const tokenResult = await activeApplePayRef.current.tokenize();
-      if (tokenResult.status === 'OK') {
-        await handleWalletPayment(tokenResult.token, 'Apple Pay');
-      } else {
-        throw new Error(tokenResult.errors?.[0]?.message || 'Apple Pay authorization was canceled.');
-      }
-    } catch (err: any) {
-      setPaymentError(err.message || 'Apple Pay authorization failed.');
-      setIsProcessingPayment(false);
-    }
-  };
-
-  const handleGooglePayClick = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (!acceptedNoRefund) {
-      setPaymentError('Please tick the box to confirm you understand custom orders can’t be refunded.');
-      return;
-    }
-    if (!activeGooglePayRef.current) {
-      setPaymentError('Google Pay is not available on this browser. Please use the card authorization below.');
-      return;
-    }
-    try {
-      setIsProcessingPayment(true);
-      setPaymentError(null);
-      const tokenResult = await activeGooglePayRef.current.tokenize();
-      if (tokenResult.status === 'OK') {
-        await handleWalletPayment(tokenResult.token, 'Google Pay');
-      } else {
-        throw new Error(tokenResult.errors?.[0]?.message || 'Google Pay authorization was canceled.');
-      }
-    } catch (err: any) {
-      setPaymentError(err.message || 'Google Pay authorization failed.');
-      setIsProcessingPayment(false);
-    }
-  };
+  });
+  // What is being paid for stays as it is until the payment is settled
+  const isLocked = checkout.step !== 'idle';
 
   if (unavailableModelRequested) {
     return (
@@ -2889,27 +2460,16 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 Want one sooner? <Link to="/boutique" className="underline underline-offset-2">See the ready-made bags</Link>.
               </p>
             </div>
-            {paymentSuccessId ? (
-              <div className="bg-white border border-[#1C1814]/15 p-8 sm:p-12 text-center rounded-2xl my-auto shadow-sm">
-                <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#7A5D33] block mb-3">
-                  Authorization Confirmed
-                </span>
-                <h2 className="text-3xl sm:text-4xl font-serif font-light mb-4 text-[#1C1814]">Commission Logged</h2>
-                <p className="text-sm text-[#1C1814]/90 leading-relaxed max-w-md mx-auto mb-8 font-normal">
-                  Your bespoke creation has entered our Dallas studio production schedule under manifest registry{' '}
-                  <strong className="font-mono text-[#1C1814]">{paymentSuccessId}</strong>. A digital receipt has been
-                  dispatched to your email.
-                </p>
-                <a
-                  href="/"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    window.location.href = "/";
-                  }}
-                  className="inline-flex items-center justify-center border border-[#1C1814] bg-[#1C1814] text-white px-8 py-3.5 text-xs uppercase tracking-[0.2em] font-semibold hover:bg-[#1C1814]/90 transition-all duration-300 min-w-[44px] min-h-[44px]"
-                >
-                  Return to Studio &rarr;
-                </a>
+            {receipt ? (
+              <div className="bg-white border border-[#1C1814]/15 rounded-2xl shadow-sm">
+                <OrderCompleteScreen
+                  receipt={receipt}
+                  deliveryMethod="shipping"
+                  holdDurationDays={0}
+                  isCustom
+                  neededBy={neededBy}
+                  onDone={() => navigate('/boutique')}
+                />
               </div>
             ) : (
               <div className="space-y-6">
@@ -2926,6 +2486,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <button
                         type="button"
                         onClick={() => setCurrentStepIndex(st.stepIndex)}
+                        disabled={checkout.isUnderWay}
                         className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg sm:rounded-none sm:p-0 sm:pb-0.5 text-xs transition-all cursor-pointer min-h-[40px] sm:min-h-0 ${
                           currentStepIndex === st.stepIndex
                             ? 'bg-[#1C1814] text-white sm:bg-transparent sm:text-[#1C1814] font-bold sm:border-b-2 sm:border-[#1C1814] shadow-2xs sm:shadow-none'
@@ -3531,71 +3092,73 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       </p>
                     </div>
 
-                    <div className="space-y-1">
-                      <DiscountCodeField
-                        kind="custom"
-                        subtotal={totals ? totals.fullPieceTotal : localFullTotal}
-                        applied={discount}
-                        email={customerInfo.email}
-                        onEmailChange={(email) => setCustomerInfo((prev) => ({ ...prev, email }))}
-                        onChange={(d) => {
-                          setDiscount(d);
-                          setDiscountNotice('');
-                        }}
-                      />
-                      {discount && (
-                        <p className="text-[13px] text-[#4A4037]" data-testid="custom-discount-line">
-                          Discount: −${(totals ? totals.discountAmount : discount.amountOff).toFixed(2)}. New total ${totalInvestment.toFixed(2)}.
-                        </p>
-                      )}
-                      {discountNotice && <p className="text-[13px] text-red-800" role="alert">{discountNotice}</p>}
-                    </div>
-
-                    {/* Deposit vs. Pay in Full Selector */}
-                    <div className="bg-white border border-[#1C1814]/15 p-4 sm:p-5 rounded-2xl shadow-2xs space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80">
-                          How would you like to pay?
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setPayFull(false)}
-                          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                            !payFull
-                              ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
-                              : 'border-[#1C1814]/15 bg-[#F5F0E8] hover:border-[#1C1814]/40'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1814]">
-                            <span>Pay {depositPercent}% now</span>
-                            <span className="text-[#7A5D33]">${depositOptionAmount.toFixed(2)}</span>
-                          </div>
-                          <p className="text-[11px] text-[#1C1814]/75 mt-1">
-                            The other ${Math.max(0, totalInvestment - depositOptionAmount).toFixed(2)} when it’s finished
+                    <fieldset disabled={isLocked} className="min-w-0 space-y-6 disabled:opacity-60 transition-opacity">
+                      <div className="space-y-1">
+                        <DiscountCodeField
+                          kind="custom"
+                          subtotal={totals ? totals.fullPieceTotal : localFullTotal}
+                          applied={discount}
+                          email={customerInfo.email}
+                          onEmailChange={(email) => setCustomerInfo((prev) => ({ ...prev, email }))}
+                          onChange={(d) => {
+                            setDiscount(d);
+                            setDiscountNotice('');
+                          }}
+                        />
+                        {discount && (
+                          <p className="text-[13px] text-[#4A4037]" data-testid="custom-discount-line">
+                            Discount: −${(totals ? totals.discountAmount : discount.amountOff).toFixed(2)}. New total ${totalInvestment.toFixed(2)}.
                           </p>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setPayFull(true)}
-                          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                            payFull
-                              ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
-                              : 'border-[#1C1814]/15 bg-[#F5F0E8] hover:border-[#1C1814]/40'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1814]">
-                            <span>Pay in full</span>
-                            <span className="text-[#7A5D33]">${totalInvestment.toFixed(2)}</span>
-                          </div>
-                          <p className="text-[11px] text-[#1C1814]/75 mt-1">
-                            Nothing left to pay later
-                          </p>
-                        </button>
+                        )}
+                        {discountNotice && <p className="text-[13px] text-red-800" role="alert">{discountNotice}</p>}
                       </div>
-                    </div>
+
+                      {/* Deposit vs. Pay in Full Selector */}
+                      <div className="bg-white border border-[#1C1814]/15 p-4 sm:p-5 rounded-2xl shadow-2xs space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80">
+                            How would you like to pay?
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setPayFull(false)}
+                            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                              !payFull
+                                ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
+                                : 'border-[#1C1814]/15 bg-[#F5F0E8] hover:border-[#1C1814]/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1814]">
+                              <span>Pay {depositPercent}% now</span>
+                              <span className="text-[#7A5D33]">${depositOptionAmount.toFixed(2)}</span>
+                            </div>
+                            <p className="text-[11px] text-[#1C1814]/75 mt-1">
+                              The other ${Math.max(0, totalInvestment - depositOptionAmount).toFixed(2)} when it’s finished
+                            </p>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setPayFull(true)}
+                            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                              payFull
+                                ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
+                                : 'border-[#1C1814]/15 bg-[#F5F0E8] hover:border-[#1C1814]/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1814]">
+                              <span>Pay in full</span>
+                              <span className="text-[#7A5D33]">${totalInvestment.toFixed(2)}</span>
+                            </div>
+                            <p className="text-[11px] text-[#1C1814]/75 mt-1">
+                              Nothing left to pay later
+                            </p>
+                          </button>
+                        </div>
+                      </div>
+                    </fieldset>
 
                     {/* Order Summary on Checkout Step */}
                     <div className="bg-white border border-[#1C1814]/15 p-5 sm:p-6 rounded-2xl shadow-2xs space-y-3 text-xs">
@@ -3638,197 +3201,164 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       )}
                     </div>
 
-                    <form onSubmit={handleLivePayment} className="space-y-6 bg-white border border-[#1C1814]/15 p-6 sm:p-8 rounded-2xl shadow-xs">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                        <div className="flex flex-col space-y-1.5">
-                          <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                            First name
-                          </label>
-                          <input
-                            type="text"
-                            value={customerInfo.firstName}
-                            onChange={(e) => setCustomerInfo({ ...customerInfo, firstName: e.target.value })}
-                            required
-                            placeholder="Jordan"
-                            className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
-                          />
-                        </div>
-                        <div className="flex flex-col space-y-1.5">
-                          <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                            Last name
-                          </label>
-                          <input
-                            type="text"
-                            value={customerInfo.lastName}
-                            onChange={(e) => setCustomerInfo({ ...customerInfo, lastName: e.target.value })}
-                            required
-                            placeholder="Miller"
-                            className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col space-y-1.5">
-                        <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                          Email
-                        </label>
-                        <input
-                          type="email"
-                          value={customerInfo.email}
-                          onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
-                          required
-                          placeholder="jordan@example.com"
-                          className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
-                        />
-                      </div>
-
-                      <div className="flex flex-col space-y-1.5">
-                        <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                          Anything we should know? (optional)
-                        </label>
-                        <textarea
-                          value={customerInfo.notes}
-                          onChange={(e) => setCustomerInfo({ ...customerInfo, notes: e.target.value })}
-                          rows={3}
-                          placeholder="A different handle length, a colour you have in mind…"
-                          className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814] resize-none"
-                        />
-                      </div>
-
-                      <div className="flex flex-col space-y-1.5">
-                        <label htmlFor="custom-needed-by" className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                          Need it by a certain date? (optional)
-                        </label>
-                        <input
-                          id="custom-needed-by"
-                          data-testid="custom-needed-by"
-                          type="date"
-                          value={neededBy}
-                          min={toDateInputValue(new Date())}
-                          onChange={(e) => setNeededBy(e.target.value)}
-                          className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
-                        />
-                        {neededBy && isNeededByTight(neededBy) && (
-                          <p className="text-[13px] leading-relaxed text-[#7A5D33]" data-testid="needed-by-tight">
-                            {formatNeededBy(neededBy)} is sooner than our usual 5–7 business days. We’ll do our best and message you if it’s tight.
-                          </p>
-                        )}
-                      </div>
-
-                      <label className="flex items-start gap-3 p-4 bg-[#F5F0E8] border border-[#1C1814]/10 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          data-testid="custom-no-refund-ack"
-                          checked={acceptedNoRefund}
-                          onChange={(e) => setAcceptedNoRefund(e.target.checked)}
-                          className="mt-1 h-4 w-4 accent-[#1C1814] shrink-0"
-                        />
-                        <span className="text-[14px] leading-relaxed text-[#1C1814]">
-                          I understand this bag is made just for me, so custom orders and deposits can’t be refunded.{' '}
-                          <Link to="/policies#refund" className="underline underline-offset-2 text-[#7A5D33]">Read the policy</Link>
-                        </span>
-                      </label>
-                      <TermsNotice />
-
-                      {/* Express Digital Wallets: Apple Pay & Google Pay */}
-                      {(isApplePayAvailable || isGooglePayAvailable) && (
-                        <div className="pt-2 flex flex-col space-y-2.5">
-                          <div className="flex items-center justify-between">
-                            <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                              Express Digital Wallet
+                    <form
+                      noValidate
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        checkout.submit();
+                      }}
+                      className="space-y-6 bg-white border border-[#1C1814]/15 p-6 sm:p-8 rounded-2xl shadow-xs"
+                    >
+                      <fieldset disabled={isLocked} className="min-w-0 space-y-6 disabled:opacity-60 transition-opacity">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                          <div className="flex flex-col space-y-1.5">
+                            <label htmlFor="custom-first-name" className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
+                              First name
                             </label>
-                            <span className="text-xs uppercase tracking-[0.15em] text-[#7A5D33] font-bold">
-                              Instant 50% Deposit
-                            </span>
+                            <input
+                              id="custom-first-name"
+                              type="text"
+                              value={customerInfo.firstName}
+                              onChange={(e) => setCustomerInfo({ ...customerInfo, firstName: e.target.value })}
+                              required
+                              placeholder="Jordan"
+                              className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
+                            />
+                            <StillNeeded checkout={checkout} box="custom-first-name" />
                           </div>
-
-                          <div className={`grid ${isApplePayAvailable && isGooglePayAvailable ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} gap-3`}>
-                            {/* Apple Pay Container */}
-                            {isApplePayAvailable && (
-                              <div id="apple-pay-button" className="min-h-[48px] flex items-center justify-center">
-                                <button
-                                  type="button"
-                                  onClick={handleApplePayClick}
-                                  disabled={isProcessingPayment}
-                                  className="w-full h-12 rounded-xl bg-black text-white flex items-center justify-center gap-2 hover:bg-black/90 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer shadow-xs"
-                                  title="Authorize 50% Deposit with Apple Pay"
-                                >
-                                  <span className="text-xs font-light">Pay with</span>
-                                  <svg className="h-4 w-4 fill-current mb-0.5" viewBox="0 0 170 170" aria-label="Apple">
-                                    <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.58-7.7-11.64-13.99-5.99-9.35-10.74-20.17-14.25-32.48-3.51-12.31-5.27-23.75-5.27-34.33 0-14.46 3.65-26.47 10.96-36.03 7.31-9.57 16.59-14.42 27.84-14.56 5.86 0 12.01 1.63 18.45 4.89 6.44 3.26 10.74 4.96 12.91 5.12 1.63-.16 6.16-1.93 13.59-5.31 7.43-3.38 13.78-4.89 19.06-4.53 14.56 1.09 25.86 6.78 33.91 17.07-12.18 7.39-18.17 17.39-17.96 30 0 9.78 3.73 17.93 11.19 24.45 7.46 6.52 16.3 10.32 26.52 11.41-2.17 6.74-4.78 13.48-7.83 20.21zm-28.81-118.82c0 7.83-2.93 15.32-8.8 22.49-6.95 8.37-15.32 13.15-25.1 14.34-.33-1.09-.49-2.18-.49-3.26 0-7.39 3.04-14.99 9.13-22.82 3.26-4.13 7.28-7.49 12.06-10.1 4.78-2.61 9.13-4.02 13.04-4.24.11 1.2.16 2.4.16 3.59z"/>
-                                  </svg>
-                                  <span className="font-semibold text-xs">Pay</span>
-                                </button>
-                              </div>
-                            )}
-
-                            {/* Google Pay Container */}
-                            {isGooglePayAvailable && (
-                              <div id="google-pay-button" className="min-h-[48px] flex items-center justify-center w-full">
-                                <button
-                                  type="button"
-                                  onClick={handleGooglePayClick}
-                                  disabled={isProcessingPayment}
-                                  className="w-full h-12 rounded-xl bg-white border border-[#1C1814]/20 text-[#1C1814] flex items-center justify-center gap-2 hover:bg-stone-50 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer shadow-xs"
-                                  title="Authorize 50% Deposit with Google Pay"
-                                >
-                                  <span className="text-xs font-light">Pay with</span>
-                                  <svg className="h-4 w-4" viewBox="0 0 24 24" aria-label="Google">
-                                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-                                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"/>
-                                    <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
-                                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-                                  </svg>
-                                  <span className="font-semibold text-xs">Pay</span>
-                                </button>
-                              </div>
-                            )}
+                          <div className="flex flex-col space-y-1.5">
+                            <label htmlFor="custom-last-name" className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
+                              Last name
+                            </label>
+                            <input
+                              id="custom-last-name"
+                              type="text"
+                              value={customerInfo.lastName}
+                              onChange={(e) => setCustomerInfo({ ...customerInfo, lastName: e.target.value })}
+                              required
+                              placeholder="Miller"
+                              className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
+                            />
+                            <StillNeeded checkout={checkout} box="custom-last-name" />
                           </div>
                         </div>
-                      )}
 
-                      {/* Clean Minimal OR Divider */}
-                      {(isApplePayAvailable || isGooglePayAvailable) && (
-                        <div className="text-xs uppercase tracking-widest text-[#1C1814]/70 font-semibold text-center my-4 border-b border-[#1C1814]/15 leading-[0.1em]">
-                          <span className="bg-white px-3">Or pay by card</span>
+                        <div className="flex flex-col space-y-1.5">
+                          <label htmlFor="custom-email" className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
+                            Email
+                          </label>
+                          <input
+                            id="custom-email"
+                            type="email"
+                            value={customerInfo.email}
+                            onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
+                            required
+                            placeholder="jordan@example.com"
+                            className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
+                          />
+                          <StillNeeded checkout={checkout} box="custom-email" />
                         </div>
-                      )}
 
-                      {/* Square Card Container */}
-                      <div className="pt-2 flex flex-col space-y-2">
-                        <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                          Card details <span className="normal-case tracking-normal font-normal text-[#1C1814]/60">(secure payment by Square)</span>
+                        <div className="flex flex-col space-y-1.5">
+                          <label htmlFor="custom-notes" className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
+                            Anything we should know? (optional)
+                          </label>
+                          <textarea
+                            id="custom-notes"
+                            value={customerInfo.notes}
+                            onChange={(e) => setCustomerInfo({ ...customerInfo, notes: e.target.value })}
+                            rows={3}
+                            placeholder="A different handle length, a colour you have in mind…"
+                            className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814] resize-none"
+                          />
+                        </div>
+
+                        <div className="flex flex-col space-y-1.5">
+                          <label htmlFor="custom-needed-by" className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
+                            Need it by a certain date? (optional)
+                          </label>
+                          <input
+                            id="custom-needed-by"
+                            data-testid="custom-needed-by"
+                            type="date"
+                            value={neededBy}
+                            min={toDateInputValue(new Date())}
+                            onChange={(e) => setNeededBy(e.target.value)}
+                            className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
+                          />
+                          {neededBy && isNeededByTight(neededBy) && (
+                            <p className="text-[13px] leading-relaxed text-[#7A5D33]" data-testid="needed-by-tight">
+                              {formatNeededBy(neededBy)} is sooner than our usual 5–7 business days. We’ll do our best and message you if it’s tight.
+                            </p>
+                          )}
+                        </div>
+
+                        <label className="flex items-start gap-3 p-4 bg-[#F5F0E8] border border-[#1C1814]/10 cursor-pointer">
+                          <input
+                            id="custom-no-refund"
+                            type="checkbox"
+                            data-testid="custom-no-refund-ack"
+                            checked={acceptedNoRefund}
+                            onChange={(e) => setAcceptedNoRefund(e.target.checked)}
+                            className="mt-1 h-4 w-4 accent-[#1C1814] shrink-0"
+                          />
+                          <span className="text-[14px] leading-relaxed text-[#1C1814]">
+                            I understand this bag is made just for me, so custom orders and deposits can’t be refunded.{' '}
+                            <Link to="/policies#refund" className="underline underline-offset-2 text-[#7A5D33]">Read the policy</Link>
+                          </span>
                         </label>
-                        <div className="p-4 bg-[#F5F0E8] border border-[#1C1814]/20 rounded-xl">
-                          <div id="card-container" className="min-h-[90px]" />
-                        </div>
-                      </div>
+                        <StillNeeded checkout={checkout} box="custom-no-refund" />
+                        <TermsNotice />
 
-                      {paymentError && (
-                        <div className="text-red-900 text-xs sm:text-sm font-normal bg-red-50 p-4 border border-red-300 rounded-xl">
-                          {paymentError}
-                        </div>
-                      )}
+                        <div>
+                          {checkout.wallets.apple && (
+                            <button
+                              type="button"
+                              onClick={checkout.payWithApple}
+                              aria-label="Pay with Apple Pay"
+                              className="w-full h-12 mb-3 rounded-xl bg-black text-white flex items-center justify-center gap-2 hover:bg-black/90 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+                            >
+                              <span className="text-xs font-light">Pay with</span>
+                              <svg className="h-4 w-4 fill-current mb-0.5" viewBox="0 0 170 170" aria-hidden="true">
+                                <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.58-7.7-11.64-13.99-5.99-9.35-10.74-20.17-14.25-32.48-3.51-12.31-5.27-23.75-5.27-34.33 0-14.46 3.65-26.47 10.96-36.03 7.31-9.57 16.59-14.42 27.84-14.56 5.86 0 12.01 1.63 18.45 4.89 6.44 3.26 10.74 4.96 12.91 5.12 1.63-.16 6.16-1.93 13.59-5.31 7.43-3.38 13.78-4.89 19.06-4.53 14.56 1.09 25.86 6.78 33.91 17.07-12.18 7.39-18.17 17.39-17.96 30 0 9.78 3.73 17.93 11.19 24.45 7.46 6.52 16.3 10.32 26.52 11.41-2.17 6.74-4.78 13.48-7.83 20.21zm-28.81-118.82c0 7.83-2.93 15.32-8.8 22.49-6.95 8.37-15.32 13.15-25.1 14.34-.33-1.09-.49-2.18-.49-3.26 0-7.39 3.04-14.99 9.13-22.82 3.26-4.13 7.28-7.49 12.06-10.1 4.78-2.61 9.13-4.02 13.04-4.24.11 1.2.16 2.4.16 3.59z"/>
+                              </svg>
+                              <span className="font-semibold text-xs">Pay</span>
+                            </button>
+                          )}
+                          {/* Always in the page so Square can put its button in; it takes no space until then */}
+                          <div id="google-pay-button" className="w-full" />
+                          {(checkout.wallets.apple || checkout.wallets.google) && <p className="text-[13px] text-center text-[#6B5D4F] my-4">Or pay by card</p>}
 
-                      <div className="pt-6 border-t border-[#1C1814]/15 flex flex-col sm:flex-row items-center justify-between gap-4">
+                          <div className={checkout.form === 'failed' ? 'hidden' : ''}>
+                            <p className="mb-2 text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
+                              Card details <span className="normal-case tracking-normal font-normal text-[#1C1814]/60">(secure payment by Square)</span>
+                            </p>
+                            <div className="p-4 bg-[#F5F0E8] border border-[#1C1814]/20 rounded-xl">
+                              {checkout.form === 'loading' && <p className="py-3 text-[13px] text-[#6B5D4F]" role="status">Loading the secure card form…</p>}
+                              <div id="card-container" className="min-h-[90px]" />
+                            </div>
+                          </div>
+                        </div>
+                      </fieldset>
+
+                      <CheckoutNotice checkout={checkout} about={bagDisplayName(selectedModel.name, selectedVariant?.name)} className="rounded-xl" />
+
+                      <div className="pt-6 border-t border-[#1C1814]/15 flex flex-col-reverse sm:flex-row items-center justify-between gap-4">
                         <button
                           type="button"
                           onClick={handleBack}
-                          className="w-full sm:w-auto text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80 hover:text-[#1C1814] transition-colors duration-300 py-3 cursor-pointer min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
+                          disabled={checkout.isUnderWay}
+                          className="w-full sm:w-auto text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80 hover:text-[#1C1814] transition-colors duration-300 py-3 cursor-pointer min-w-[44px] min-h-[44px] inline-flex items-center justify-center disabled:opacity-40"
                         >
                           Back
                         </button>
-                        {totalInvestment > 0 && depositAmount > 0 ? (
+                        {(totals ? totals.fullPieceTotal : localFullTotal) > 0 ? (
                           <button
                             type="submit"
-                            disabled={isProcessingPayment}
+                            disabled={checkout.isBusy || checkout.form !== 'ready'}
                             className="w-full sm:w-auto border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1814]/90 disabled:opacity-50 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                           >
-                            {isProcessingPayment
-                              ? 'Processing payment…'
-                              : payFull
-                              ? `Pay $${depositAmount.toFixed(2)}`
-                              : `Pay $${depositAmount.toFixed(2)} deposit`}
+                            {checkout.buttonText ?? `Pay ${dollars(depositAmount)}${payFull ? '' : ' deposit'}`}
                           </button>
                         ) : (
                           <div className="px-6 py-3.5 bg-stone-100 rounded-xl text-xs font-mono uppercase tracking-wider text-stone-500 font-semibold border border-stone-200">
@@ -3848,7 +3378,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       </main>
 
       {/* Phone action bar: Back, the running total and the next step, always within reach */}
-      {currentStepIndex !== checkoutStepIndex && !paymentSuccessId && (
+      {currentStepIndex !== checkoutStepIndex && !receipt && (
         <div
           data-testid="phone-step-bar"
           className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FCFAF6]/95 backdrop-blur border-t border-[#1C1814]/10 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
@@ -3884,7 +3414,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
       {/* Studio Global Footer */}
       <StudioFooter />
-      {currentStepIndex !== checkoutStepIndex && !paymentSuccessId && <div className="lg:hidden h-[84px] bg-[#1C1814]" aria-hidden />}
+      {currentStepIndex !== checkoutStepIndex && !receipt && <div className="lg:hidden h-[84px] bg-[#1C1814]" aria-hidden />}
     </div>
   );
 }
