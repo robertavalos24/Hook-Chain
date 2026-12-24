@@ -8,6 +8,8 @@ export interface PriceBuilderBagStyle {
   basePrice: number | null;
   estimatedHours?: number | null;
   isCustom?: boolean;
+  /** Its price is the shop's: see priceList.ts. */
+  fromShop?: boolean;
 }
 
 export interface PriceBuilderAddOn {
@@ -18,6 +20,7 @@ export interface PriceBuilderAddOn {
   pricingType?: AddOnPricingType;
   estimatedHours?: number | null;
   isPremiumYarn?: boolean;
+  fromShop?: boolean;
 }
 
 export interface PriceBuilderConfig {
@@ -27,6 +30,10 @@ export interface PriceBuilderConfig {
   customDesignFee: number | null;
   hourlyRate: number | null;
   includeLaborInPrice?: boolean;
+  /** Quotes use the prices of the Prices page. Until the studio chooses that, they keep their own. */
+  followsShop?: boolean;
+  /** What each yarn colour adds in the shop. Worked out each time, never saved here. */
+  yarns?: Array<{ name: string; surcharge: number }>;
   updatedAt?: string;
 }
 
@@ -249,6 +256,7 @@ export function normalizePriceBuilderConfig(
       basePrice: parseNullableNumber(s.basePrice),
       estimatedHours: parsedEstHours,
       ...(s.isCustom ? { isCustom: true } : {}),
+      ...(s.fromShop ? { fromShop: true } : {}),
     });
   }
 
@@ -309,6 +317,7 @@ export function normalizePriceBuilderConfig(
         pricingType: resolvedType,
         estimatedHours: parsedEstHours,
         ...(isPremYarn ? { isPremiumYarn: true } : {}),
+        ...(a.fromShop ? { fromShop: true } : {}),
       };
     });
 
@@ -326,6 +335,8 @@ export function normalizePriceBuilderConfig(
       rawConfig?.includeLaborInPrice !== undefined
         ? Boolean(rawConfig.includeLaborInPrice)
         : true,
+    ...(rawConfig?.followsShop ? { followsShop: true } : {}),
+    ...(Array.isArray(rawConfig?.yarns) ? { yarns: rawConfig.yarns } : {}),
     ...(rawConfig?.updatedAt ? { updatedAt: String(rawConfig.updatedAt) } : {}),
   };
 }
@@ -424,6 +435,13 @@ export function calculatePriceBuilderBreakdown(
   );
 
   const addOns: ItemizedAddOnLine[] = [];
+  const colourName = String(params.yarnColorName ?? params.yarnColor ?? '').trim().toLowerCase();
+  const yarnCharge = roundCurrency(config.yarns?.find((yarn) => yarn.name.trim().toLowerCase() === colourName)?.surcharge ?? 0);
+  if (yarnCharge > 0) {
+    hasPremiumYarnAddOn = true;
+    const name = `${String(params.yarnColorName ?? params.yarnColor).trim()} yarn`;
+    addOns.push({ id: 'yarn_colour', name, type: 'flat', pricingType: 'flat', rate: yarnCharge, amount: yarnCharge, estimatedHours: 0 });
+  }
   for (const addon of config.addOns) {
     const idNorm = addon.id.toLowerCase().replace(/[^a-z0-9]+/g, '_');
     const nameNorm = addon.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
@@ -437,6 +455,8 @@ export function calculatePriceBuilderBreakdown(
     }
     if (addon.isPremiumYarn || addon.name.toLowerCase().includes('premium yarn')) {
       hasPremiumYarnAddOn = true;
+      // The colour has its own charge already
+      if (yarnCharge > 0) continue;
     }
 
     const customRate =

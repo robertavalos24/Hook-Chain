@@ -76,6 +76,7 @@ const placeOf = (step: { order: number }) => Number(step.order) || 0;
 /** What the "Edit" form of a step holds. */
 const stepBoxes = (step: OrderStep) => ({ id: step.id, title: step.title, description: step.description || "", bags: stepBags(step) });
 
+const FROM_PRICES_PAGE = "Change this on the Prices page";
 const EMPTY_STYLE = { name: "", price: "", hours: "4" };
 const EMPTY_ADD_ON = { name: "", price: "", hours: "0.5", type: "flat" as PriceBuilderAddOn["type"] };
 const EMPTY_STEP = { title: "", description: "", bags: ["all"], selectionType: "single" as OrderStep["selectionType"], isRequired: true };
@@ -239,8 +240,11 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
     setPart("price-builder", { bagStyles: prices.bagStyles.map((style, i) => (i === at ? { ...style, ...typed } : style)) });
   const changeAddOn = (at: number, typed: Partial<PriceBuilderAddOn>) =>
     setPart("price-builder", { addOns: prices.addOns.map((addOn, i) => (i === at ? { ...addOn, ...typed } : addOn)) });
+  /** Its price is the shop's, so it is changed on the Prices page. */
+  const followsShop = (each: PriceBuilderBagStyle | PriceBuilderAddOn) => Boolean(prices.followsShop && each.fromShop);
   /** The shop puts these back on the list by themselves, so the page offers no button that takes them off. */
   const isAlwaysListed = (style: PriceBuilderBagStyle) =>
+    followsShop(style) ||
     isShopStyle(style.name, recipes) && inShop["price-builder"]?.bagStyles.some((saved) => saved.id === style.id && saved.name === style.name);
 
   const addStyle = () => {
@@ -693,7 +697,9 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                           Prices and add-ons
                         </h3>
                         <p className="text-xs text-stone-500">
-                          These prices fill in the Quote a price screen.
+                          {prices.followsShop
+                            ? "Bag, yarn and option prices come from the Prices page. Set your hours, your fees and anything that is only for quotes here."
+                            : "These prices fill in the Quote a price screen. What customers pay in the shop is on the Prices page."}
                         </p>
                       </div>
                       <button
@@ -805,11 +811,13 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                                 step="0.01"
                                 min="0"
                                 value={style.basePrice ?? ""}
+                                disabled={followsShop(style)}
+                                title={followsShop(style) ? FROM_PRICES_PAGE : undefined}
                                 onChange={(e) => changeStyle(i, { basePrice: asNumber(e.target.value) })}
                                 placeholder="Price"
                                 aria-label={`Starting price of the ${style.name}`}
                                 data-testid={`style-price-${style.id}`}
-                                className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
+                                className="w-24 px-2.5 py-1.5 bg-white disabled:bg-stone-100 disabled:text-stone-600 border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                               />
                             </div>
                             <div className="flex items-center gap-1" title="Hours to make">
@@ -905,6 +913,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                             <input
                               type="text"
                               value={addOn.name}
+                              disabled={followsShop(addOn)}
                               onChange={(e) => changeAddOn(i, { name: e.target.value })}
                               className="flex-1 min-w-[8rem] sm:basis-full lg:basis-0 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-900"
                               placeholder="Add-on name"
@@ -915,14 +924,17 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                               step="0.01"
                               min="0"
                               value={addOn.price ?? ""}
+                              disabled={followsShop(addOn)}
+                              title={followsShop(addOn) ? FROM_PRICES_PAGE : undefined}
                               onChange={(e) => changeAddOn(i, { price: asNumber(e.target.value) })}
                               placeholder="Price"
                               aria-label={`Price of ${addOn.name}`}
                               data-testid={`addon-price-${addOn.id}`}
-                              className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
+                              className="w-24 px-2.5 py-1.5 bg-white disabled:bg-stone-100 disabled:text-stone-600 border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                             />
                             <select
                               value={addOn.type}
+                              disabled={followsShop(addOn)}
                               onChange={(e) => changeAddOn(i, { type: e.target.value as PriceBuilderAddOn["type"] })}
                               aria-label={`How ${addOn.name} is priced`}
                               data-testid={`addon-type-${addOn.id}`}
@@ -945,6 +957,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                               />
                               <span className="text-[11px] text-stone-500">hrs</span>
                             </div>
+                            {!followsShop(addOn) && (
                             <button
                               type="button"
                               onClick={() => setPart("price-builder", { addOns: prices.addOns.filter((_, at) => at !== i) })}
@@ -954,6 +967,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                             >
                               <Trash2 size={15} />
                             </button>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -1610,7 +1624,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                       <div>
                         <h3 className="text-lg font-black text-stone-900">Custom order steps</h3>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          What a customer is asked when they order a custom bag, in this order. Each step has options to pick from, and an option can add to the price.
+                          What a customer is asked when they order a custom bag, in this order. Each step has options to pick from, and an option can add to the price. To change what one adds, open the Prices page.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">

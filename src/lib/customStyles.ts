@@ -13,6 +13,9 @@ const BEFORE_OWN_PRICES: Record<string, { price: number; sizes: Record<string, n
   r1787629928760: { price: 80, sizes: { Chelsea: 80, 'Chelsea Double': 180, 'Chelsea Mini': 60 } }
 };
 
+/** Older styles kept their sizes under another name. */
+const savedSizes = (style: Record<string, any>): any[] => [style.yarnVariants, style.variants].find((list) => Array.isArray(list) && list.length) ?? [];
+
 /** "The Chelsea" is the Chelsea. */
 export const withoutThe = (name: unknown): string => String(name ?? '').trim().replace(/^The\s+/i, '');
 
@@ -20,13 +23,18 @@ export const withoutThe = (name: unknown): string => String(name ?? '').trim().r
 export const called = <T extends { name?: unknown }>(name: unknown, all: T[]): T | undefined =>
   all.find((one) => withoutThe(one.name).toLowerCase() === withoutThe(name).toLowerCase());
 
+/** Handles and straps are kept among the styles, but they aren't bags. */
+export const isHandleOnly = (name: unknown): boolean => /^(top|braided) handle$|strap only|handle only|i cord handle/i.test(String(name ?? '').trim());
+
+/** Whether a size has a price of its own. One without costs what its style does, also when the style's price changes. */
+export const hasOwnPrice = (style: Record<string, any>, size: { name?: unknown; retailPrice?: unknown }): boolean =>
+  Boolean((!style.ownPrices && BEFORE_OWN_PRICES[style.id]?.sizes[withoutThe(size.name)]) || amountOf(savedSizes(style).find((each) => each?.name === size.name)?.retailPrice));
+
 /** A style with the prices it has in the shop. One without a price costs 0; a size without one costs what the style does. */
 export function asInShop<T extends Record<string, any>>(style: T) {
   const before = style.ownPrices ? undefined : BEFORE_OWN_PRICES[style.id];
   const retailPrice = before?.price ?? amountOf(style.retailPrice);
-  // Older styles kept their sizes under another name
-  const sizes: any[] = [style.yarnVariants, style.variants].find((list) => Array.isArray(list) && list.length) ?? [];
-  const yarnVariants = sizes.filter(Boolean).map((size) => ({ ...size, retailPrice: before?.sizes[withoutThe(size.name)] ?? (amountOf(size.retailPrice) || retailPrice) }));
+  const yarnVariants = savedSizes(style).filter(Boolean).map((size) => ({ ...size, retailPrice: before?.sizes[withoutThe(size.name)] ?? (amountOf(size.retailPrice) || retailPrice) }));
   return { ...style, retailPrice, yarnVariants, variants: [] };
 }
 

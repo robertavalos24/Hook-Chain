@@ -86,6 +86,8 @@ jobs:
         run: npm run test:style-editor
       - name: Custom bag prices
         run: npm run test:custom-prices
+      - name: The Prices page (one save, and the shop, the checkout and quotes agree)
+        run: npm run test:price-list
       - name: Settings (sends only what was changed, never a stand-in)
         run: npm run test:settings-form
 

@@ -133,30 +133,36 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
   // Load config from API + live Firestore listener on settings/priceBuilder
   useEffect(() => {
     let isMounted = true;
-    fetch('/api/config/price-builder')
-      .then((r) => r.json())
-      .then((res) => {
-        if (!isMounted) return;
-        if (res?.data) {
-          const normalized = normalizePriceBuilderConfig(res.data, recipes);
-          const apiRate = Number(res.laborRate);
-          if (
-            (normalized.hourlyRate === null || normalized.hourlyRate === undefined) &&
-            Number.isFinite(apiRate) &&
-            apiRate >= 0
-          ) {
-            normalized.hourlyRate = apiRate;
+    // Always through the server: it puts the shop's prices in. An older answer never goes over a newer one.
+    let latest = 0;
+    const loadConfig = () => {
+      const mine = ++latest;
+      fetch('/api/config/price-builder')
+        .then((r) => r.json())
+        .then((res) => {
+          if (!isMounted || mine !== latest) return;
+          if (res?.data) {
+            const normalized = normalizePriceBuilderConfig(res.data, res.data.followsShop ? undefined : recipes);
+            const apiRate = Number(res.laborRate);
+            if (
+              (normalized.hourlyRate === null || normalized.hourlyRate === undefined) &&
+              Number.isFinite(apiRate) &&
+              apiRate >= 0
+            ) {
+              normalized.hourlyRate = apiRate;
+            }
+            setConfig(normalized);
+            setIncludeLaborInPrice(normalized.includeLaborInPrice !== false);
           }
-          setConfig(normalized);
-          setIncludeLaborInPrice(normalized.includeLaborInPrice !== false);
-        }
-        if (Number(res?.depositPercent) > 0) {
-          setLiveDepositPercent(Number(res.depositPercent));
-        }
-      })
-      .catch((err) => {
-        console.warn('Price builder settings could not be loaded from the server:', err);
-      });
+          if (Number(res?.depositPercent) > 0) {
+            setLiveDepositPercent(Number(res.depositPercent));
+          }
+        })
+        .catch((err) => {
+          console.warn('Price builder settings could not be loaded from the server:', err);
+        });
+    };
+    loadConfig();
 
     let unsubConfig: (() => void) | undefined;
     let unsubGeneral: (() => void) | undefined;
@@ -178,14 +184,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         unsubConfig = onSnapshot(
           doc(db, 'settings', 'priceBuilder'),
           (snap) => {
-            if (!snap.exists() || !isMounted) return;
-            try {
-              const normalized = normalizePriceBuilderConfig(snap.data(), recipes);
-              setConfig(normalized);
-              setIncludeLaborInPrice(normalized.includeLaborInPrice !== false);
-            } catch (err) {
-              console.warn('Price builder settings record could not be read:', err);
-            }
+            if (snap.exists() && isMounted) loadConfig();
           },
           (err) => {
             console.warn('Price builder settings are waiting for the studio sign-in:', err?.message || err);
