@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Gift, Search, X } from 'lucide-react';
 import CloseOnEscape from './CloseOnEscape';
+import { Box, FIELD, HINT, QUIET } from './FormBox';
 import { bagSummary } from '../lib/bagShape';
 import {
   gaveABag, howMany, kindById, KINDS, marketsToPick, withAmount, withBag, withKind, withMarket, withoutBag, withQuantity, withTypedBag,
@@ -11,24 +12,8 @@ import { dollars } from '../lib/money';
 import { donationLeaves, isDonatedReadyMadePiece, readyCount } from '../lib/readyMadeStock';
 import { photoAtWidth } from '../utils/cloudinary';
 
-const FIELD = 'w-full min-h-[44px] px-3 py-2 text-[15px] bg-white border border-stone-300 rounded-md focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]';
-const LABEL = 'block mb-1 text-[13px] font-medium text-[#1C1814]';
-const HINT = 'mt-1 text-[12px] text-[#6B5D4F]';
-const QUIET = 'min-h-[44px] text-[13px] text-[#7A5D33] underline underline-offset-2 cursor-pointer';
-
 const priceOf = (bag: any): number => Number(bag.retailPrice ?? bag.price ?? bag.salePrice) || 0;
 const nameOf = (bag: any): string => String(bag.name || '').trim();
-
-/** A box of the form with its label over it. The label is what somebody hears who can't see the form. */
-function Box({ id, label, hint, wide = true, children }: { id: string; label: string; hint?: string; wide?: boolean; children: React.ReactElement }) {
-  return (
-    <div className={wide ? '' : 'flex-1 min-w-[130px]'}>
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      {React.cloneElement(children, { id, className: FIELD } as any)}
-      {hint && <p className={HINT}>{hint}</p>}
-    </div>
-  );
-}
 
 /** Names that fill in a box when they are pressed. */
 function Picks({ label, names, picked, onPick }: { label: string; names: string[]; picked: number; onPick: (at: number) => void }) {

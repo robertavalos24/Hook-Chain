@@ -3,7 +3,7 @@
  * choices a customer made. The public list and the checkout both go by it, so they always agree.
  */
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "../src/lib/constants";
-import { asInShop, called, firstChoice, isHandleOnly, nameWithSize, withoutThe } from "../src/lib/customStyles";
+import { asInShop, called, firstChoice, isInShop, nameWithSize, WITHOUT_DESCRIPTION, withoutThe } from "../src/lib/customStyles";
 import { shortDollars } from "../src/lib/money";
 import { normalizePublicImageUrl, stripBagNameArticle } from "../src/lib/publicMedia";
 import { isItemPublished } from "../src/lib/publishedFilter";
@@ -12,9 +12,8 @@ import { amountOf, isExtraCostYarn, isYarnColour, yarnSurchargeFor } from "../sr
 /** The styles customers can order, with their sizes. A style that has no price yet isn't for sale. */
 export function customStyles(records: any[]) {
   return records
-    .filter((record) => isItemPublished(record) && withoutThe(record.name) && !isHandleOnly(record.name))
+    .filter(isInShop)
     .map(asInShop)
-    .filter((style) => style.retailPrice > 0)
     .map((style) => {
       const name = withoutThe(style.name);
       const lowName = name.toLowerCase();
@@ -39,7 +38,7 @@ export function customStyles(records: any[]) {
         startingPrice: style.retailPrice,
         dimensions: String(style.dimensions || ""),
         specs: String(style.dimensions || "Handcrafted • Tension-calibrated cord weave"),
-        description: stripBagNameArticle(String(style.description || "Sculpted by hand from premium T-shirt yarn in our Dallas atelier.")),
+        description: stripBagNameArticle(String(style.description || WITHOUT_DESCRIPTION)),
         photo,
         image: photo,
         imageUrl: photo,

@@ -51,8 +51,11 @@ const WORDS_ELSEWHERE = [
   "src/lib/reviewReminders.ts",
   "src/lib/reviewRequests.ts",
   "src/lib/settingsForm.ts",
+  "src/lib/styleCost.ts",
+  "src/lib/styleForm.ts",
   "src/lib/signInWatch.ts",
   "src/lib/unsavedSales.ts",
+  "src/lib/usePhotoUpload.ts",
 ];
 
 /** Everything read here. */
@@ -71,6 +74,7 @@ export const RULES: Rule[] = [
   { name: "three dots", test: /\.\.\./, why: 'write "…" after something still happening ("Saving…"), and leave the dots off everything else' },
   { name: "trade word", test: /\b(clients?|commission(s|ed)?|fulfil+ments?|catalog(ue)?s?|inventory|surcharges?|uncataloged|tokeni[sz]ation|base64|slugs?|urls?|pipeline|queues?|artisans?|proportions?|simulator|economics|financials|notions?|cog)\b/i, why: "say customer, custom order, shipping or pickup, your bags, stock, extra charge, link" },
   { name: "middle dot", test: /\s[\u00B7\u2022]\s|[\u00B7\u2022]\s*$|^\s*[\u00B7\u2022]/, why: "use a comma, or put the second fact on its own line" },
+  { name: "older name", test: /\b(recipes?|variations?|variants?|baselines?|masters?)\b/i, why: "customers and the studio say style, size, colour or option" },
   { name: "shop wording", test: /no longer made|phased[ -]out|one[- ]of[- ]a[- ]kind|\bkelly\b/i, why: 'the shop says "Sold out" and "Belgrave", and never "one-of-a-kind"' },
 ];
 
@@ -81,7 +85,6 @@ const PRINTED = "part of the printed invoice a customer is handed";
 const SAVED_TEXT = "saved with the record or used as an email's subject, not shown as an amount on a screen";
 const SQUARE_PAGE = "the name of a page on Square's own website, so the owner can find it there";
 const PHOTO_WORDS = "the photo reader's and the shop's own plain sentences about a photo they can't take";
-const NEXT_PASS = "reworded in the next pass: the Custom order styles editor";
 
 /** A phrase that stays on purpose. `times` is how many places in the file carry it (one, unless said). */
 export type Kept = { file: string; text: string; why: string; times?: number };
@@ -103,34 +106,6 @@ export const KEPT: Kept[] = [
   { file: "src/lib/settingsForm.ts", text: "Foundational Heirloom", why: SHOP_FRONT },
   { file: "src/lib/settingsForm.ts", text: "Catalog Feature", why: SHOP_FRONT },
   { file: "src/lib/settingsForm.ts", text: "{x} Handcrafted Silhouette", why: SHOP_FRONT },
-  // src/RecipeBuilderMatrix.tsx
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Handcrafted artisan crochet bag tailored with premium T-shirt yarn (polyester blend).", why: SHOP_FRONT },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Artisan handle and strap configuration tag.", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Reset all handle & strap tags back to the standard artisan catalog?", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Notions", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Enter bag description...", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Surcharge: +", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Commission Add-on Surcharge ($)", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Retail Surcharge ($)", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Displayed under bag title & pricing in Commission Builder", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Curated multi-angle photography shown in the VIP consultation modal and commission showcase (e.g. Profile, Detail, Drape, Interior)", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "⚙️ Manage Tag Catalog", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Choose from workshop inventory or custom Notion", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "-- Select Material / Notion / Frame --", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Primary Showcase Photo (Catalog Card & Default View)", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Use direct image URLs (e.g. Cloudinary)", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Or Path/URL:", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "{x} or https://...", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "No angle archive photos yet. Paste direct image URLs below to showcase multi-angle studio craftsmanship.", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Paste direct Cloudinary image URL...", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Base64 image data is strictly prohibited. Please provide a direct http://, https://, or Cloudinary URL.", why: NEXT_PASS, times: 2 },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Paste Cloudinary URL ( {x} ) or image path...", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Enter authentic description for {x} (displayed in Commission Builder)...", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Photo URL (optional)", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Artisan Tag Description", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Add Tag to Catalog", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Catalog Tags (", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Search tags...", why: NEXT_PASS },
   // src/MarketsRegisterManager.tsx
   { file: "src/MarketsRegisterManager.tsx", text: "After a sale, Square sends you back to this web address. It has to match the one saved in your Square developer account, on the page called “Point of Sale API”.", why: SQUARE_PAGE },
   { file: "src/MarketsRegisterManager.tsx", text: "It has to match the address saved in your Square developer account, on the page called “Point of Sale API”.", why: SQUARE_PAGE },
@@ -138,7 +113,7 @@ export const KEPT: Kept[] = [
   { file: "src/components/OrderPaymentActions.tsx", text: "Patron", why: ON_RECORD },
   // Caught errors whose text is fit to show
   { file: "src/components/LeatherPiecesManager.tsx", text: "setError(err.message);", why: PHOTO_WORDS },
-  { file: "src/components/QuickAddBagSheet.tsx", text: "setError(err.message);", why: PHOTO_WORDS },
+  { file: "src/lib/usePhotoUpload.ts", text: "return { url: '', problem: error.message };", why: PHOTO_WORDS },
   // src/components/PrintableOrderInvoiceModal.tsx
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "Free shipping or Dallas studio pickup · Ships in 3–5 business days", why: PRINTED },
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "· {x}", why: PRINTED },
@@ -440,6 +415,7 @@ export function sortOut(flagged: Problem[], kept: Kept[]): { found: Problem[]; s
     ["three dots", "Search bags..."],
     ["trade word", "Max Commission Slots"],
     ["middle dot", "Ana \u00B7 Chelsea"],
+    ["older name", "Save recipe"],
     ["shop wording", "No longer made"],
   ];
   assert.deepEqual(eachRule.map(([name]) => name).sort(), RULES.map((r) => r.name).sort(), "every rule has a sample here");

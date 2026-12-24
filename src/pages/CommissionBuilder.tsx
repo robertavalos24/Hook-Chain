@@ -15,11 +15,12 @@ import CheckoutNotice, { StillNeeded } from '../components/shop/CheckoutNotice';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
 import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
 import TermsNotice from '../components/shop/TermsNotice';
-import { withoutThe } from '../lib/customStyles';
+import { ownMeasurements, withoutThe } from '../lib/customStyles';
 import { amountOf, isExtraCostYarn, yarnSurchargeFor } from '../lib/yarnPricing';
 import { dollars, shortDollars } from '../lib/money';
 import { emailNeeds, useCheckout } from '../lib/useCheckout';
 import { joinWaitlist } from '../lib/waitlist';
+import { morePhotos, photoCaption } from '../lib/stylePhotos';
 import { buildPhotoLibrary, chelseaVariantOf, featuresIn, modelOf, photosInColour, pickPreviewPhoto, previewCaption, type BagFeature, type PreviewChoice } from '../lib/previewPhotos';
 
 export interface SilhouetteVariant {
@@ -29,6 +30,8 @@ export interface SilhouetteVariant {
   imageUrl?: string;
   yarnQuantity?: number;
   description?: string;
+  /** What this size measures, when that isn't what the style does. */
+  dimensions?: string;
   badge?: string;
 }
 
@@ -38,6 +41,7 @@ export interface BaseSilhouette {
   badge: string;
   price: number;
   specs: string;
+  dimensions?: string;
   description: string;
   image: string;
   fallbackImage: string;
@@ -220,203 +224,6 @@ export const STUDIO_YARN_CATALOG: YarnMaterial[] = [
   { id: 'm1789815502351', name: 'Gray', brand: 'Mooaske', surcharge: 20, isPremium: true, stock: 2, hex: '#6B7280', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 }
 ];
 
-export interface ColorFilterConfig {
-  type: 'filter' | 'image';
-  src?: string;
-  filterStyle?: React.CSSProperties;
-  chromaticBlend?: {
-    color: string;
-    multiplyOpacity: number;
-    colorOpacity: number;
-  };
-}
-
-export interface BagModelContext {
-  modelId?: string;
-  modelName?: string;
-  variantName?: string;
-  variationPhotos?: Record<string, string>;
-  modelImage?: string;
-}
-
-export function resolveBagColorConfig(
-  colorName: string,
-  yarnHex?: string,
-  contextOrIsChelsea?: BagModelContext | boolean,
-  legacyVariantName?: string
-): ColorFilterConfig {
-  const clean = (colorName || '').toLowerCase().trim();
-
-  // Normalize model & variant context
-  let isChelsea = false;
-  let isSam = false;
-  let isElla = false;
-  let variantName = legacyVariantName || '';
-  let variationPhotos: Record<string, string> | undefined = undefined;
-
-  if (typeof contextOrIsChelsea === 'boolean') {
-    isChelsea = contextOrIsChelsea;
-  } else if (contextOrIsChelsea && typeof contextOrIsChelsea === 'object') {
-    const mName = (contextOrIsChelsea.modelName || '').toLowerCase();
-    const mId = (contextOrIsChelsea.modelId || '').toLowerCase();
-    isChelsea = mId === 'chelsea' || mName.includes('chelsea');
-    isSam = mId === 'sam-clutch' || mName.includes('clutch') || mName.includes('sam');
-    isElla = mId.includes('ella') || mName.includes('ella');
-    variantName = contextOrIsChelsea.variantName || '';
-    variationPhotos = contextOrIsChelsea.variationPhotos;
-  }
-
-  // 1. Specialty Pattern Image Overrides (Leopard print artisan bags)
-  if (clean.includes('leopard')) {
-    const vLower = (variantName || '').toLowerCase();
-
-    // Chelsea: defaults to specified leopard print bags
-    if (isChelsea) {
-      if (vLower.includes('double')) {
-        return {
-          type: 'image',
-          src: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
-        };
-      }
-      if (vLower.includes('mini')) {
-        return {
-          type: 'image',
-          src: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg'
-        };
-      }
-      return {
-        type: 'image',
-        src: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg'
-      };
-    }
-
-    // Ella B: defaults to specified leopard print bags
-    if (isElla) {
-      if (vLower.includes('fringe')) {
-        return {
-          type: 'image',
-          src: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2428.jpg'
-        };
-      }
-      return {
-        type: 'image',
-        src: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg'
-      };
-    }
-
-    // Check if recipe has an explicit variation photo keyed to leopard
-    if (variationPhotos) {
-      for (const [k, url] of Object.entries(variationPhotos)) {
-        if (!url || typeof url !== 'string' || url.includes('logo.svg')) continue;
-        const kLow = k.toLowerCase();
-        if (kLow.includes('leopard') || url.toLowerCase().includes('leopard')) {
-          return { type: 'image', src: url };
-        }
-      }
-    }
-
-    // For Sam Clutch (and any silhouette without a dedicated leopard bag photo yet):
-    // "I just dont have one for the clutch just yet."
-    // Preserves authentic clutch bag photography rather than overriding with a yarn spool (IMG_2313.jpg).
-    return {
-      type: 'filter',
-      filterStyle: {
-        filter: 'grayscale(0.2) contrast(1.1) brightness(1.02)'
-      },
-      chromaticBlend: {
-        color: '#C29B38',
-        multiplyOpacity: 0.65,
-        colorOpacity: 0.50
-      }
-    };
-  }
-
-  // 2. Identify target hex
-  const mapped = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')];
-  const targetHex = (yarnHex && yarnHex !== '#7A5D33') ? yarnHex : (mapped?.hex || yarnHex || '#D8C7B5');
-
-  // 3. Special cases:
-  // Black: calibrated to preserve rich crochet stitch ridges, tension highlights, and tactile knit texture
-  if (clean.includes('black')) {
-    return {
-      type: 'filter',
-      filterStyle: { filter: 'brightness(0.55) contrast(1.55) grayscale(1)' },
-      chromaticBlend: {
-        color: '#141210',
-        multiplyOpacity: 0.45,
-        colorOpacity: 0
-      }
-    };
-  }
-
-  // White: clean, brilliant white
-  if (clean.includes('white')) {
-    return {
-      type: 'filter',
-      filterStyle: { filter: 'brightness(1.3) contrast(1.02) saturate(0.05)' },
-      chromaticBlend: {
-        color: '#FFFFFF',
-        multiplyOpacity: 0,
-        colorOpacity: 0
-      }
-    };
-  }
-
-  // Natural/Beige/Sand: natural photoshoot color without alteration
-  if (clean === 'beige' || clean.includes('sand') || clean.includes('alabaster')) {
-    return {
-      type: 'filter',
-      filterStyle: { filter: 'none' },
-      chromaticBlend: undefined
-    };
-  }
-
-  // Gray
-  if (clean.includes('gray') || clean.includes('grey')) {
-    return {
-      type: 'filter',
-      filterStyle: { filter: 'grayscale(1) contrast(1.1) brightness(0.85)' },
-      chromaticBlend: undefined
-    };
-  }
-
-  // Parse hex luminance
-  const c = targetHex.replace('#', '');
-  const r = parseInt(c.substring(0, 2), 16) || 0;
-  const g = parseInt(c.substring(2, 4), 16) || 0;
-  const b = parseInt(c.substring(4, 6), 16) || 0;
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-
-  // Calibrated image base: desaturate photo to neutral canvas so overlay color shines true
-  let baseBrightness = 1.05;
-  let multOp = 0.82;
-  let colOp = 0.72;
-
-  if (lum < 0.25) {
-    // Deep dark colors like Navy Blue, Burgundy, Coffee, Dark Green
-    baseBrightness = 0.85;
-    multOp = 0.88;
-    colOp = 0.65;
-  } else if (lum > 0.65) {
-    // Bright light colors like Yellow, Sky Blue, Light Pink
-    baseBrightness = 1.18;
-    multOp = 0.65;
-    colOp = 0.85;
-  }
-
-  return {
-    type: 'filter',
-    filterStyle: {
-      filter: `grayscale(0.85) contrast(1.18) brightness(${baseBrightness})`
-    },
-    chromaticBlend: {
-      color: targetHex,
-      multiplyOpacity: multOp,
-      colorOpacity: colOp
-    }
-  };
-}
-
 /**
  * Resolves a transparent background-removed, server-tinted cutout URL from Cloudinary.
  * Because Cloudinary dyes the bag on the transparent cutout on the server before serving it,
@@ -501,6 +308,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
         imageUrl: v.imageUrl || String(photo),
         yarnQuantity: v.yarnQuantity,
         description: v.description ? String(v.description).trim() : undefined,
+        dimensions: ownMeasurements(r, v),
         badge: v.badge ? String(v.badge).trim() : undefined
       }))
     : undefined;
@@ -523,9 +331,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     });
   }
 
-  let gallery = Array.isArray(r.galleryImages) && r.galleryImages.length > 0
-    ? [...r.galleryImages]
-    : (Array.isArray(r.galleryPhotos) && r.galleryPhotos.length > 0 ? [...r.galleryPhotos] : [String(photo)]);
+  const gallery = [String(photo), ...morePhotos(photo, r.galleryPhotos)];
 
   // Ensure structured baseplate angle with rivets is accessible in gallery for Sam Clutch
   if (isSam) {
@@ -541,6 +347,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     badge: r.collection || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
     price: r.retailPrice,
     specs: r.dimensions || r.specs || 'Handcrafted • Tension-calibrated cord weave',
+    dimensions: r.dimensions,
     description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas studio.',
     image: String(photo),
     fallbackImage: FALLBACK_BAG_IMAGE,
@@ -651,7 +458,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   });
   const selectedColor = selectedYarn.name;
   const [fiberCategoryFilter, setFiberCategoryFilter] = useState<'all' | 'standard' | 'premium'>('all');
-  const [activeGalleryAngleIndex, setActiveGalleryAngleIndex] = useState<number>(-1);
+  // The photo the customer picked under "More photos". Without one, the preview shows the bag from the front
+  const [pickedPhoto, setPickedPhoto] = useState('');
   // A real photo picked from "This colour on our bags" (cleared whenever a choice changes)
   const [colourPhotoOverride, setColourPhotoOverride] = useState<string | null>(null);
   const [variantImageOverride, setVariantImageOverride] = useState<string | null>(null);
@@ -827,17 +635,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return { name: selectedColor, hex };
   }, [selectedColor, selectedYarn]);
 
-  // Dynamic visual feedback using the true-to-tone calibrated color engine
-  const activeColorFilterConfig = useMemo<ColorFilterConfig>(() => {
-    return resolveBagColorConfig(selectedColor, selectedYarn?.hex, {
-      modelId: selectedModel.id,
-      modelName: selectedModel.name,
-      variantName: selectedVariant?.name,
-      variationPhotos: selectedModel.variationPhotos,
-      modelImage: selectedModel.image
-    });
-  }, [selectedColor, selectedYarn?.hex, selectedModel, selectedVariant]);
-
   // ── Real-photo preview ─────────────────────────────────────────
   // The preview shows the real bag photo closest to the customer's choices
   // (bag, size, colour, add-ons such as fringe or sequins, handle). Nothing is recoloured.
@@ -879,16 +676,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   // Curated craftsmanship photos directly from live recipe data, atelier archives, and active selections
   // If a photo exists for selected style + color, show it; otherwise show neutral photo with hasMatchingColorPhoto = false
-  const { activeDisplayImage, hasMatchingColorPhoto } = useMemo(() => {
-    // 1. If user explicitly clicked an atelier gallery angle (>= 0)
-    if (activeGalleryAngleIndex >= 0 && selectedModel.galleryImages && selectedModel.galleryImages[activeGalleryAngleIndex]) {
-      return {
-        activeDisplayImage: selectedModel.galleryImages[activeGalleryAngleIndex],
-        hasMatchingColorPhoto: true
-      };
-    }
-
-    // A same-colour photo the customer tapped, then the closest real photo of their choices
+  const { activeDisplayImage: frontPhoto } = useMemo(() => {
+    // 1. A same-colour photo the customer tapped, then the closest real photo of their choices
     if (colourPhotoOverride) {
       return { activeDisplayImage: colourPhotoOverride, hasMatchingColorPhoto: true };
     }
@@ -1003,7 +792,18 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       activeDisplayImage: neutralPhoto,
       hasMatchingColorPhoto: isBeigeSample
     };
-  }, [activeGalleryAngleIndex, selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections, readyMadeCatalogBags, colourPhotoOverride, previewMatch]);
+  }, [selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections, readyMadeCatalogBags, colourPhotoOverride, previewMatch]);
+
+  // The style's other photos: each once, and not the one that already shows the bag from the front
+  const photos = useMemo(() => morePhotos(frontPhoto, selectedModel.galleryImages), [frontPhoto, selectedModel.galleryImages]);
+  const activeGalleryAngleIndex = photos.indexOf(pickedPhoto);
+  const activeDisplayImage = photos[activeGalleryAngleIndex] ?? frontPhoto;
+  const hasMorePhotos = (selectedModel.galleryImages ?? []).length > 1;
+  /** Shows the inside of a structured bottom, for a style with a photo of it. */
+  const showBasePhoto = () => {
+    const base = photos.find((url) => /2401|2395/.test(url));
+    if (base) setPickedPhoto(base);
+  };
 
   // When the photo is a different colour from the one chosen, say so on the photo itself.
   const photoColourIfDifferent = useMemo(() => {
@@ -1450,68 +1250,18 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     Math.round((totalInvestment - depositAmount) * 100) / 100
   );
 
-  // Memoized angle thumbnails gallery to prevent DOM thrashing when selecting options
-  const getAngleDescriptor = (index: number) => {
-    if (index === -1) {
-      return selectedVariant ? `Front (${selectedVariant.name})` : 'Front Master Silhouette';
-    }
-    const gallery = selectedModel.galleryImages || [];
-    const url = gallery[index] || '';
-    if (url.includes('2401') || url.includes('2395')) {
-      return 'Interior Base Plate & Stud Rivets';
-    }
-    if (url.includes('2393')) {
-      return 'Top Handle Style';
-    }
-    if (url.includes('2331')) {
-      return 'Standard Clutch Silhouette';
-    }
-    if (url.includes('2287')) {
-      return 'Pouch Profile & Texture';
-    }
-    if (url.includes('2390')) {
-      return 'Shoulder Drape & Hand Carriage';
-    }
-    if (url.includes('2304')) {
-      return 'Side Gusset Depth';
-    }
-    if (url.includes('2309')) {
-      return 'Handheld Perspective';
-    }
-    if (url.includes('2340')) {
-      return 'Macro Cord Texture Ridge';
-    }
-    switch (index) {
-      case 0: return 'Front Master';
-      case 1: return 'Top Handle / Profile';
-      case 2: return 'Pouch / Envelope';
-      case 3: return 'Interior Base Plate & Rivets';
-      case 4: return 'Shoulder Drape';
-      case 5: return 'Interior Lining';
-      case 6: return 'Side Gusset Depth';
-      case 7: return 'Handheld Scale';
-      case 8: return 'Macro Cord Texture';
-      default: return `Studio Angle ${index + 1}`;
-    }
-  };
+  const shownPhoto = photoCaption(activeGalleryAngleIndex, photos, selectedVariant?.name);
 
   // Memoized angle thumbnails gallery with tactile range slider bar and arrow navigation
   const memoizedAngleThumbnails = useMemo(() => {
-    if (!selectedModel.galleryImages || selectedModel.galleryImages.length <= 1) return null;
-    const totalAngles = selectedModel.galleryImages.length;
-    const totalSteps = totalAngles + 1; // -1 to totalAngles - 1
-    const currentStepNum = activeGalleryAngleIndex === -1 ? 0 : activeGalleryAngleIndex + 1;
-    const progressPercent = Math.min(100, Math.max(0, (currentStepNum / totalAngles) * 100));
-
-    const frontImage = (activeColorFilterConfig.type === 'image' && activeColorFilterConfig.src)
-      ? activeColorFilterConfig.src
-      : ((variantImageOverride || selectedVariant?.imageUrl) || selectedModel.image || selectedModel.fallbackImage);
+    if (!hasMorePhotos) return null;
+    const totalAngles = photos.length;
 
     const handleAngleNav = (direction: 'prev' | 'next') => {
       const nextIdx = direction === 'prev' 
         ? Math.max(activeGalleryAngleIndex - 1, -1)
         : Math.min(activeGalleryAngleIndex + 1, totalAngles - 1);
-      setActiveGalleryAngleIndex(nextIdx);
+      setPickedPhoto(photos[nextIdx] ?? '');
       if (angleSliderTrackRef.current) {
         const children = angleSliderTrackRef.current.children;
         const target = children[nextIdx + 1] as HTMLElement;
@@ -1530,7 +1280,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <span>More photos</span>
           </span>
           <span className="font-mono text-[#7A5D33] font-semibold bg-[#7A5D33]/5 px-2.5 py-0.5 rounded-full border border-[#7A5D33]/20 truncate max-w-[240px]">
-            {activeGalleryAngleIndex === -1 ? `Front (${selectedVariant?.name || 'Master'})` : `${activeGalleryAngleIndex + 1} of ${totalAngles}`} • {getAngleDescriptor(activeGalleryAngleIndex)}
+            {shownPhoto}
           </span>
         </div>
 
@@ -1548,13 +1298,13 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
           <div
             ref={angleSliderTrackRef}
-            className="flex items-center gap-2 overflow-x-auto py-1 scroll-smooth scrollbar-none flex-1"
+            className="flex items-center gap-2 overflow-x-auto p-1 scroll-smooth scrollbar-none flex-1"
           >
             {/* Front Silhouette Thumbnail (dynamically reflects chosen variation!) */}
             <button
               type="button"
-              onClick={() => setActiveGalleryAngleIndex(-1)}
-              title={`Front Master (${selectedVariant?.name || 'Default'})`}
+              onClick={() => setPickedPhoto('')}
+              title={selectedVariant ? `Front (${selectedVariant.name})` : 'Front'}
               className={`relative min-w-[56px] h-14 rounded-lg overflow-hidden shrink-0 border transition-all cursor-pointer ${
                 activeGalleryAngleIndex === -1
                   ? "border-[#7A5D33] ring-2 ring-[#7A5D33]/30 shadow-xs scale-105"
@@ -1562,8 +1312,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               }`}
             >
               <img
-                src={optimizeCloudinaryUrl(frontImage, 'f_auto,q_auto,w_160')}
-                alt="Front Master Silhouette"
+                src={optimizeCloudinaryUrl(frontPhoto, 'f_auto,q_auto,w_160')}
+                alt="From the front"
                 className="w-full h-full object-cover"
               />
               <span className="absolute bottom-0 inset-x-0 bg-[#1C1814]/85 text-white text-[7px] font-mono text-center py-0.5 leading-none truncate px-0.5">
@@ -1572,14 +1322,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             </button>
 
             {/* Atelier Craftsmanship Angles */}
-            {selectedModel.galleryImages.map((imgUrl, idx) => {
+            {photos.map((imgUrl, idx) => {
               const isSelected = activeGalleryAngleIndex === idx;
               const isBaseAngle = imgUrl.includes('2401') || imgUrl.includes('2395');
               return (
                 <button
-                  key={`desktop-angle-${idx}`}
+                  key={imgUrl}
                   type="button"
-                  onClick={() => setActiveGalleryAngleIndex(idx)}
+                  onClick={() => setPickedPhoto(imgUrl)}
                   className={`relative min-w-[56px] h-14 rounded-lg overflow-hidden shrink-0 border transition-all cursor-pointer ${
                     isSelected
                       ? "border-[#7A5D33] ring-2 ring-[#7A5D33]/30 shadow-xs scale-105"
@@ -1588,7 +1338,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 >
                   <img
                     src={optimizeCloudinaryUrl(imgUrl, 'f_auto,q_auto,w_160')}
-                    alt={`${selectedModel.name} angle ${idx + 1}`}
+                    alt={`${selectedModel.name}, photo ${idx + 2}`}
                     loading="lazy"
                     decoding="async"
                     className="w-full h-full object-cover"
@@ -1599,7 +1349,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     </span>
                   )}
                   <span className="absolute bottom-0 inset-x-0 bg-[#1C1814]/80 text-white text-[7px] font-mono text-center py-0.2 leading-none">
-                    {`0${idx + 2}`}
+                    {String(idx + 2).padStart(2, '0')}
                   </span>
                 </button>
               );
@@ -1618,7 +1368,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         </div>
       </div>
     );
-  }, [selectedModel.galleryImages, activeGalleryAngleIndex, selectedModel.name, variantImageOverride, selectedVariant]);
+  }, [hasMorePhotos, photos, activeGalleryAngleIndex, selectedModel.name, frontPhoto, selectedVariant]);
 
   // Memoized variation cards matrix with horizontal carousel rail and non-colliding typography
   // Memoized variation cards matrix: full responsive grid showing all variations simultaneously
@@ -1640,7 +1390,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     setVariantImageOverride(variant.imageUrl);
                   }
                   // Return to Front angle (-1) so the hero preview photo immediately shows this variation's photo
-                  setActiveGalleryAngleIndex(-1);
+                  setPickedPhoto('');
                   // If switching away from Top Handles, clear handle step selection
                   if (!variant.name.toLowerCase().includes('top handle')) {
                     setStepSelections((prev) => {
@@ -1702,6 +1452,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       {variant.description}
                     </p>
                   ) : null}
+                  {variant.dimensions && <p className="text-xs sm:text-sm text-[#1C1814]/85 leading-relaxed mb-3">{variant.dimensions}</p>}
                 </div>
 
                 <div className="pt-3 border-t border-[#1C1814]/15 w-full flex items-center justify-between text-xs font-semibold tracking-[0.2em] uppercase">
@@ -1716,7 +1467,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         </div>
       </div>
     );
-  }, [selectedModel.variants, selectedVariant?.name, selectedModel.fallbackImage, selectedModel.galleryImages]);
+  }, [selectedModel.variants, selectedVariant?.name, selectedModel.fallbackImage]);
 
   const displayedYarns = useMemo(() => {
     let list = availableYarns;
@@ -1739,7 +1490,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           type="button"
           onClick={() => {
             setSelectedYarn(yarn);
-            setActiveGalleryAngleIndex(-1);
+            setPickedPhoto('');
             setVariantImageOverride(null);
           }}
           className={`p-3.5 sm:p-4 rounded-xl border transition-all duration-300 flex flex-col items-center justify-between gap-2.5 cursor-pointer min-w-[44px] min-h-[44px] text-center relative ${
@@ -1789,7 +1540,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   const handleModelSelect = (model: BaseSilhouette) => {
     setSelectedModel(model);
-    setActiveGalleryAngleIndex(-1);
+    setPickedPhoto('');
     setVariantImageOverride(null);
     setStepSelections({});
     setSelectedVariant(model.variants?.[0] || null);
@@ -1798,7 +1549,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   const chooseVariant = (variant: SilhouetteVariant) => {
     setSelectedVariant(variant);
     if (variant.imageUrl) setVariantImageOverride(variant.imageUrl);
-    setActiveGalleryAngleIndex(-1);
+    setPickedPhoto('');
     if (!variant.name.toLowerCase().includes('top handle')) {
       setStepSelections((prev) => {
         const next = { ...prev };
@@ -1810,7 +1561,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   // Phone choice list: photo, name, price and a tick, one row per choice
   const renderPhoneChoices = (
-    items: Array<{ key: string; title: string; price: string; image?: string; selected: boolean; disabled?: boolean; onSelect: () => void }>
+    items: Array<{ key: string; title: string; price: string; measures?: string; image?: string; selected: boolean; disabled?: boolean; onSelect: () => void }>
   ) => (
     <div role="radiogroup" className="lg:hidden rounded-2xl border border-[#1C1814]/10 bg-[#FCFAF6] divide-y divide-[#1C1814]/10 overflow-hidden">
       {items.map((it) => (
@@ -1837,6 +1588,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <span className="flex-1 min-w-0">
               <span className="block font-serif text-[19px] leading-tight text-[#1C1814]">{it.title}</span>
               <span className="block text-[13px] text-[#6B5D4F] mt-0.5">{it.price}</span>
+              {it.measures && <span className="block text-[12px] text-[#6B5D4F] mt-0.5">{it.measures}</span>}
             </span>
             <span
               aria-hidden
@@ -2059,17 +1811,18 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           );
         })()}
 
-        {/* Expandable Mobile Photo Drawer */}
+        {/* The photo on a phone. It stays in place while the page scrolls, so it scrolls by itself. The other photos of the
+            style lie right under it, above the bar at the bottom of the screen. */}
         {isMobilePreviewOpen && (
-          <div className="mt-3 pt-3 border-t border-[#1C1814]/15 space-y-3">
-            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#F5F0E8] border border-[#1C1814]/15 flex items-center justify-center p-2.5">
+          <div className="mt-2.5 space-y-3 overflow-y-auto overscroll-contain max-h-[max(160px,calc(100svh_-_288px_-_env(safe-area-inset-bottom)))] sm:max-h-[max(160px,calc(100svh_-_300px_-_env(safe-area-inset-bottom)))]">
+            <div className={`relative aspect-square w-full rounded-xl overflow-hidden bg-[#F5F0E8] border border-[#1C1814]/15 ${hasMorePhotos ? 'max-h-[max(170px,calc(100svh_-_380px_-_env(safe-area-inset-bottom)))] sm:max-h-[max(170px,calc(100svh_-_392px_-_env(safe-area-inset-bottom)))]' : ''}`}>
               {/* LAYER 1: Base Studio Photography */}
               <img
                 src={optimizeCloudinaryUrl(activeDisplayImage, 'f_auto,q_auto,w_800')}
                 alt={`${selectedModel.name} - ${selectedColor}`}
                 loading="lazy"
                 decoding="async"
-                className="w-full h-full object-contain rounded-lg transition-all duration-500"
+                className="absolute inset-0 w-full h-full object-contain"
                 onError={(e) => {
                   const img = e.currentTarget;
                   if (!img.dataset.fallback) {
@@ -2100,25 +1853,22 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               {renderColourPill('bottom-2.5 right-2.5')}
             </div>
 
-            {renderPreviewCaption()}
-
-            {/* Mobile Angle Archive Switcher with Slider Bar */}
-            {selectedModel.galleryImages && selectedModel.galleryImages.length > 1 && (
-              <div className="space-y-2 pt-1 border-t border-[#1C1814]/15">
+            {hasMorePhotos && (
+              <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs uppercase tracking-wider text-[#1C1814]/80 font-medium">
                   <span className="flex items-center gap-1 font-semibold text-[#1C1814]">
                     <Sliders className="w-3.5 h-3.5 text-[#7A5D33]" />
                     <span>More photos</span>
                   </span>
                   <span className="font-mono text-[#7A5D33] font-semibold bg-[#7A5D33]/5 px-2.5 py-0.5 rounded-full border border-[#7A5D33]/30 truncate max-w-[200px] text-xs">
-                    {activeGalleryAngleIndex === -1 ? `Front (${selectedVariant?.name || 'Master'})` : `${activeGalleryAngleIndex + 1}/${selectedModel.galleryImages.length}`} • {getAngleDescriptor(activeGalleryAngleIndex)}
+                    {shownPhoto}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setActiveGalleryAngleIndex(prev => Math.max(prev - 1, -1))}
+                    onClick={() => setPickedPhoto(photos[activeGalleryAngleIndex - 1] ?? '')}
                     disabled={activeGalleryAngleIndex <= -1}
                     className="shrink-0 w-7 h-11 rounded-md border border-[#1C1814]/20 bg-white disabled:opacity-30 flex items-center justify-center text-[#1C1814]"
                   >
@@ -2127,12 +1877,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                   <div
                     ref={mobileAngleSliderTrackRef}
-                    className="flex items-center gap-1.5 overflow-x-auto py-0.5 scroll-smooth scrollbar-none flex-1"
+                    className="flex items-center gap-1.5 overflow-x-auto p-1 scroll-smooth scrollbar-none flex-1"
                   >
                     <button
                       type="button"
-                      onClick={() => setActiveGalleryAngleIndex(-1)}
-                      title="Front Master Silhouette"
+                      onClick={() => setPickedPhoto('')}
+                      title="Front"
                       className={`relative min-w-[52px] h-11 rounded-md overflow-hidden shrink-0 border transition-all cursor-pointer flex items-center justify-center ${
                         activeGalleryAngleIndex === -1
                           ? "border-[#7A5D33] ring-2 ring-[#7A5D33]/40 shadow-xs scale-105"
@@ -2140,24 +1890,19 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       }`}
                     >
                       <img
-                        src={optimizeCloudinaryUrl(
-                          (activeColorFilterConfig.type === 'image' && activeColorFilterConfig.src)
-                            ? activeColorFilterConfig.src
-                            : ((variantImageOverride || selectedVariant?.imageUrl) || selectedModel.image || selectedModel.fallbackImage),
-                          'f_auto,q_auto,w_120'
-                        )}
-                        alt="Front Master Silhouette"
+                        src={optimizeCloudinaryUrl(frontPhoto, 'f_auto,q_auto,w_120')}
+                        alt="From the front"
                         className="w-full h-full object-cover"
                       />
                       <span className="absolute bottom-0 inset-x-0 bg-[#1C1814]/90 text-white text-[9px] font-mono text-center py-0.5 leading-none truncate px-0.5 font-medium">
                         {selectedVariant ? selectedVariant.name : 'Front'}
                       </span>
                     </button>
-                    {selectedModel.galleryImages.map((imgUrl, idx) => (
+                    {photos.map((imgUrl, idx) => (
                       <button
-                        key={`m-angle-${idx}`}
+                        key={imgUrl}
                         type="button"
-                        onClick={() => setActiveGalleryAngleIndex(idx)}
+                        onClick={() => setPickedPhoto(imgUrl)}
                         className={`relative min-w-[52px] h-11 rounded-md overflow-hidden shrink-0 border transition-all cursor-pointer flex items-center justify-center ${
                           activeGalleryAngleIndex === idx
                             ? "border-[#7A5D33] ring-2 ring-[#7A5D33]/40 shadow-xs scale-105"
@@ -2166,7 +1911,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       >
                         <img
                           src={optimizeCloudinaryUrl(imgUrl, 'f_auto,q_auto,w_120')}
-                          alt={`Angle ${idx + 1}`}
+                          alt={`${selectedModel.name}, photo ${idx + 2}`}
                           loading="lazy"
                           decoding="async"
                           className="w-full h-full object-cover"
@@ -2177,7 +1922,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           </span>
                         )}
                         <span className="absolute bottom-0 inset-x-0 bg-[#1C1814]/85 text-white text-[9px] font-mono text-center py-0.5 leading-none font-medium">
-                          {`0${idx + 2}`}
+                          {String(idx + 2).padStart(2, '0')}
                         </span>
                       </button>
                     ))}
@@ -2185,8 +1930,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                   <button
                     type="button"
-                    onClick={() => setActiveGalleryAngleIndex(prev => Math.min(prev + 1, selectedModel.galleryImages!.length - 1))}
-                    disabled={activeGalleryAngleIndex >= selectedModel.galleryImages.length - 1}
+                    onClick={() => setPickedPhoto(photos[activeGalleryAngleIndex + 1] ?? pickedPhoto)}
+                    disabled={activeGalleryAngleIndex >= photos.length - 1}
                     className="shrink-0 w-7 h-11 rounded-md border border-[#1C1814]/20 bg-white disabled:opacity-30 flex items-center justify-center text-[#1C1814]"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -2194,6 +1939,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 </div>
               </div>
             )}
+
+            {renderPreviewCaption()}
 
             {/* Mobile selections quick view */}
             <div className="bg-white p-3.5 rounded-xl border border-[#1C1814]/15 space-y-2 text-xs">
@@ -2289,10 +2036,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 {renderColourPill('bottom-3 right-3')}
               </div>
 
-              {renderPreviewCaption()}
-
-              {/* Atelier Angle Archive Gallery Switcher */}
+              {/* Above the words about the photo, which come and go: the photos stay under the pointer */}
               {memoizedAngleThumbnails}
+
+              {renderPreviewCaption()}
 
               <div className="space-y-1">
                 <div className="flex justify-between items-baseline gap-2">
@@ -2306,7 +2053,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 </div>
                 <p className="text-xs sm:text-sm text-[#1C1814]/85 font-normal leading-relaxed">{selectedModel.description}</p>
                 <p className="text-xs font-mono text-[#1C1814]/80 font-medium pt-2 border-t border-[#1C1814]/15">
-                  {selectedModel.specs}
+                  {selectedVariant?.dimensions || selectedModel.specs}
                 </p>
               </div>
 
@@ -2522,6 +2269,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           key: model.id,
                           title: model.name,
                           price: hasPrice ? `from ${shortDollars(model.price)}` : 'Price coming soon',
+                          measures: model.dimensions,
                           image: model.image,
                           selected: selectedModel.id === model.id,
                           disabled: !hasPrice,
@@ -2622,6 +2370,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           key: variant.name,
                           title: variant.name,
                           price: typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? shortDollars(variant.retailPrice) : 'Price coming soon',
+                          measures: variant.dimensions,
                           image: variant.imageUrl,
                           selected: selectedVariant?.name === variant.name,
                           onSelect: () => chooseVariant(variant)
@@ -2721,10 +2470,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const baseAngleIdx = selectedModel.galleryImages?.findIndex(img => img.includes('2401') || img.includes('2395'));
-                                  if (baseAngleIdx !== undefined && baseAngleIdx >= 0) {
-                                    setActiveGalleryAngleIndex(baseAngleIdx);
-                                  }
+                                  showBasePhoto();
                                 }}
                                 className="w-full sm:w-auto px-3.5 py-2 text-xs uppercase tracking-wider font-mono font-semibold text-[#7A5D33] hover:text-[#1C1814] bg-[#7A5D33]/5 hover:bg-[#F5F0E8] border border-[#7A5D33]/30 rounded-lg transition-colors cursor-pointer shrink-0"
                               >
@@ -2824,10 +2570,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                 onClick={() => {
                                   handleSelectOption(step.id, opt.id, isMulti);
                                   if (isLeatherette) {
-                                    const baseAngleIdx = selectedModel.galleryImages?.findIndex(img => img.includes('2401') || img.includes('2395'));
-                                    if (baseAngleIdx !== undefined && baseAngleIdx >= 0) {
-                                      setActiveGalleryAngleIndex(baseAngleIdx);
-                                    }
+                                    showBasePhoto();
                                   }
                                 }}
                                 onKeyDown={(e) => {
@@ -2835,10 +2578,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                     e.preventDefault();
                                     handleSelectOption(step.id, opt.id, isMulti);
                                     if (isLeatherette) {
-                                      const baseAngleIdx = selectedModel.galleryImages?.findIndex(img => img.includes('2401') || img.includes('2395'));
-                                      if (baseAngleIdx !== undefined && baseAngleIdx >= 0) {
-                                        setActiveGalleryAngleIndex(baseAngleIdx);
-                                      }
+                                      showBasePhoto();
                                     }
                                   }
                                 }}
@@ -2914,10 +2654,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                               type="button"
                                               onClick={() => {
                                                 setSelectedBottomColor(c.name);
-                                                const baseAngleIdx = selectedModel.galleryImages?.findIndex(img => img.includes('2401') || img.includes('2395'));
-                                                if (baseAngleIdx !== undefined && baseAngleIdx >= 0) {
-                                                  setActiveGalleryAngleIndex(baseAngleIdx);
-                                                }
+                                                showBasePhoto();
                                               }}
                                               title={c.name}
                                               className={`w-7 h-7 rounded-full transition-transform cursor-pointer relative ${
@@ -3036,7 +2773,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                               key={ph.url}
                               type="button"
                               onClick={() => {
-                                setActiveGalleryAngleIndex(-1);
+                                setPickedPhoto('');
                                 setColourPhotoOverride(ph.url);
                                 if (typeof window !== 'undefined' && window.innerWidth < 1024) setIsMobilePreviewOpen(true);
                               }}

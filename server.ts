@@ -7425,9 +7425,10 @@ app.put("/api/recipes/:id", requireAdminAuth, async (req, res) => {
     const { id } = req.params;
     const updates = { ...sanitizeForFirestore(normalizePublishFields(req.body || {})), id, updatedAt: new Date().toISOString() };
 
+    // Only a style that is there is changed. A new one comes the way new bags do, through the general save.
     const db = getFirestoreInstance();
-    if (db && !(await saveItem(db, "recipes", id, updates))) return res.status(409).json({ error: GONE });
-    await followSave("recipes", id, updates, isWhole(updates));
+    if (db && !(await changeItem(db, "recipes", id, updates))) return res.status(409).json({ error: GONE });
+    await followSave("recipes", id, updates, false);
 
     res.json({ success: true, message: "Recipe updated successfully" });
   } catch (err: any) {

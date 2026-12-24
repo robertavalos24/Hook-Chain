@@ -160,6 +160,7 @@ export const updateFirestoreBookkeepingRecord = (id: string, changes: Partial<Bo
 export const deleteFirestoreBookkeepingRecord = (id: string) => save('DELETE', one('bookkeeping', id));
 export const clearAllFirestoreExpenses = () => save('POST', '/api/expenses/clear-all');
 
+export const addFirestoreRecipe = (style: any) => save('POST', '/api/db/sync', { collection: 'recipes', id: style.id, data: style });
 export const updateFirestoreRecipe = (id: string, changes: any) => save('PUT', one('recipes', id), changes);
 export const deleteFirestoreRecipe = (id: string) => save('DELETE', one('recipes', id));
 
