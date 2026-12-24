@@ -49,7 +49,4 @@ async function run() {
   console.log("Crochet sign-up checks passed.");
 }
 
-run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+await run();

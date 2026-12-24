@@ -304,7 +304,4 @@ async function run() {
   console.log("Leather preorder checks passed.");
 }
 
-run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+await run();

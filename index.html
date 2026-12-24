@@ -350,21 +350,6 @@
     
     
     <!-- Auxiliary scripts are managed via standard React modules; legacy external scripts removed from public pages -->
-    <script>
-      // Pause hover effects while the page scrolls so touch scrolling stays smooth.
-      (function() {
-        var isScrollingTimer = null;
-        window.addEventListener('scroll', function() {
-          if (!document.body.classList.contains('is-scrolling')) {
-            document.body.classList.add('is-scrolling');
-          }
-          if (isScrollingTimer) clearTimeout(isScrollingTimer);
-          isScrollingTimer = setTimeout(function() {
-            document.body.classList.remove('is-scrolling');
-          }, 80);
-        }, { passive: true });
-      })();
-    </script>
     
 
     <style>
@@ -432,11 +417,6 @@
         backface-visibility: hidden;
         -webkit-backface-visibility: hidden;
         image-rendering: auto;
-      }
-      /* Prevent hover calculation and reflow bottlenecks while actively scrolling */
-      body.is-scrolling,
-      body.is-scrolling * {
-        pointer-events: none !important;
       }
       *, *::before, *::after {
         box-sizing: border-box;

@@ -448,10 +448,5 @@ async function onTheServer() {
   assert.deepStrictEqual([m.saved("materials/navy"), m.saved("bookkeeping/e1")], [given, entry("e1")]);
 }
 
-onTheServer().then(
-  () => console.log("Bag counts: all checks passed."),
-  (error) => {
-    console.error(error);
-    process.exit(1);
-  }
-);
+await onTheServer();
+console.log("Bag counts: all checks passed.");
