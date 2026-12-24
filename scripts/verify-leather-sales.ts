@@ -7,11 +7,11 @@ import assert from "assert";
 import {
   LEATHER_COLLECTION,
   leatherRegisterProblem,
-  lockLeatherForRegister,
-  markOrderLeatherSold,
-  readLeatherCheckout,
-  sellLeatherOnline
+  leatherSale,
+  lockLeatherForSale,
+  markOrderLeatherSold
 } from "../server/leatherSales";
+import { placeOrder } from "../server/websiteOrders";
 import { CHECKOUT_HOLD_MS } from "../src/lib/checkoutHold";
 import { FIRST_LEATHER_BAGS, leatherBagName, leatherRegisterBag, type LeatherPiece } from "../src/lib/leatherPieces";
 import { leatherShare, matchesMaterial, materialPart, orderMaterial } from "../src/lib/saleMaterial";
@@ -74,33 +74,28 @@ const seed = (over: any = {}) => ({
   [`${LEATHER_COLLECTION}/${caramel.id}`]: { ...caramel }
 });
 const buyer = { bagId: orange.id, sourceId: "tok", customerName: "Sam Lee", customerEmail: "sam@example.com", shippingAddress: "1 Main St, Dallas TX", deliveryMethod: "shipping" };
-const input = (over: any = {}) => {
-  const read = readLeatherCheckout({ ...buyer, ...over }, (v) => String(v ?? "").trim());
-  assert.ok("input" in read, "error" in read ? read.error : "");
-  return (read as any).input;
-};
 
 function square(answer: (body: any, call: number) => any) {
   const sent: any[] = [];
-  const unsaved: any[] = [];
-  const unclear: any[] = [];
+  const told: string[] = []; // what the studio is asked to look into
   return {
-    sent, unsaved, unclear,
-    deps: (db: any) => ({
-      db,
-      square: { baseUrl: "https://square.test", accessToken: "t", locationId: "L" },
-      fetch: (async (_url: any, init: any) => {
-        const body = JSON.parse(init.body);
-        sent.push(body);
-        const reply = await answer(body, sent.length);
-        return { ok: !reply.errors, json: async () => reply };
-      }) as any,
-      onUnsavedPaidOrder: (order: any) => { unsaved.push(order); },
-      onUnclearPayment: (d: any) => { unclear.push(d); }
-    })
+    sent, told,
+    buy: (db: any, over: any = {}): Promise<any> =>
+      placeOrder("leather", { ...buyer, ...over }, leatherSale, {
+        db,
+        square: { baseUrl: "https://square.test", accessToken: "t", locationId: "L" },
+        send: (async (_url: any, init: any) => {
+          const body = JSON.parse(init.body);
+          sent.push(body);
+          const reply = await answer(body, sent.length);
+          return { ok: !reply.errors, status: reply.errors ? 400 : 200, json: async () => reply };
+        }) as any,
+        tell: (about) => void told.push(about)
+      })
   };
 }
 const approved = (_body: any, call: number) => ({ payment: { id: `pay${call}`, receipt_url: "https://square.test/r" } });
+const declinedCard = { errors: [{ category: "PAYMENT_METHOD_ERROR", code: "CARD_DECLINED", detail: "Authorization error: 'CARD_DECLINED'" }] };
 
 async function run() {
   // ── Buying online ──
@@ -111,7 +106,7 @@ async function run() {
       assert.equal(m.bag(orange.id).status, "available", "a hold is not a sale");
       return approved(body, 1);
     });
-    const result: any = await sellLeatherOnline(input({ amount: 1, price: 1, isGift: true, giftNote: "Enjoy" }), sq.deps(m.db));
+    const result = await sq.buy(m.db, { price: 1, isGift: true, giftNote: "Enjoy" });
     assert.ok(result.ok);
     assert.equal(sq.sent[0].amount_money.amount, 111000, "the studio's price plus gift wrap, whatever the browser sent");
     assert.ok(sq.sent[0].reference_id.startsWith("leather_") && sq.sent[0].reference_id.length <= 40);
@@ -125,9 +120,9 @@ async function run() {
     assert.match(order.notes, /Enjoy/);
     assert.equal(orderChannel(order), "Ready-made online");
 
-    const again: any = await sellLeatherOnline(input(), sq.deps(m.db));
+    const again = await sq.buy(m.db);
     assert.equal(again.status, 409);
-    assert.match(again.error, /already been sold/);
+    assert.match(again.answer.error, /already been sold/);
     assert.equal(sq.sent.length, 1, "a sold bag never reaches Square");
   }
 
@@ -135,7 +130,7 @@ async function run() {
   {
     const m = memoryDb(seed());
     const sq = square(async (b, c) => { await new Promise((r) => setTimeout(r, 20)); return approved(b, c); });
-    const results: any[] = await Promise.all([sellLeatherOnline(input(), sq.deps(m.db)), sellLeatherOnline(input({ customerEmail: "b@example.com" }), sq.deps(m.db))]);
+    const results = await Promise.all([sq.buy(m.db), sq.buy(m.db, { customerEmail: "b@example.com" })]);
     assert.equal(results.filter((r) => r.ok).length, 1);
     assert.equal(results.find((r) => !r.ok).status, 409);
     assert.equal(sq.sent.length, 1);
@@ -145,57 +140,61 @@ async function run() {
   // A declined card lets go of the bag straight away.
   {
     const m = memoryDb(seed());
-    const sq = square((_b, c) => (c === 1 ? { errors: [{ detail: "Card declined." }] } : approved(_b, c)));
-    const declined: any = await sellLeatherOnline(input(), sq.deps(m.db));
-    assert.deepEqual([declined.ok, declined.status, declined.error], [false, 400, "Card declined."]);
+    const sq = square((_b, c) => (c === 1 ? declinedCard : approved(_b, c)));
+    const declined = await sq.buy(m.db);
+    assert.deepEqual([declined.ok, declined.status, declined.answer.error], [false, 400, "The card was declined. Try another one."]);
     assert.equal(m.bag(orange.id).status, "available");
     assert.equal(m.bag(orange.id).checkoutHold, undefined);
     assert.equal(m.orders().length, 0);
-    assert.ok((await sellLeatherOnline(input(), sq.deps(m.db))).ok, "the same buyer can try another card");
+    assert.ok((await sq.buy(m.db)).ok, "the same buyer can try another card");
   }
 
   // Square drops the connection once: the retry uses the same key, so it can't charge twice.
   {
     const m = memoryDb(seed());
     const sq = square((b, c) => { if (c === 1) throw new Error("reset"); return approved(b, c); });
-    assert.ok((await sellLeatherOnline(input(), sq.deps(m.db))).ok);
+    assert.ok((await sq.buy(m.db)).ok);
     assert.equal(sq.sent[0].idempotency_key, sq.sent[1].idempotency_key);
   }
   // Square never answers: the bag stays held and the studio is told.
   {
     const m = memoryDb(seed());
     const sq = square(() => { throw new Error("down"); });
-    const result: any = await sellLeatherOnline(input(), sq.deps(m.db));
+    const result = await sq.buy(m.db);
     assert.equal(result.status, 502);
-    assert.match(result.error, /message us before trying again/);
-    assert.equal(sq.unclear.length, 1);
+    assert.match(result.answer.error, /message us before trying again/);
+    assert.deepEqual(sq.told, ["unclear"]);
     assert.ok(Date.parse(m.bag(orange.id).checkoutHold.expiresAt) - Date.now() <= CHECKOUT_HOLD_MS);
   }
   // Paid, but the database wouldn't save: the customer is still told they paid.
   {
     const m = memoryDb(seed());
     const sq = square((b, c) => { m.breakSaves(); return approved(b, c); });
-    assert.ok((await sellLeatherOnline(input(), sq.deps(m.db))).ok);
-    assert.equal(sq.unsaved.length, 1);
+    assert.ok((await sq.buy(m.db)).ok);
+    assert.deepEqual(sq.told, ["unsaved"]);
   }
 
   // Bags that can't be bought, and an old hold that has run out.
   for (const over of [{ status: "on-hold" }, { status: "made-to-order" }, { status: "sold-out" }, { visible: false }, { price: 0 }]) {
-    const m = memoryDb(seed(over));
     const sq = square(approved);
-    assert.equal(((await sellLeatherOnline(input(), sq.deps(m.db))) as any).status, 409, JSON.stringify(over));
+    assert.equal((await sq.buy(memoryDb(seed(over)).db)).status, 409, JSON.stringify(over));
     assert.equal(sq.sent.length, 0);
   }
   const hold = (ms: number) => ({ checkoutHold: { active: true, sessionId: "other", createdAt: "x", expiresAt: new Date(Date.now() + ms).toISOString() } });
-  assert.ok(!(await sellLeatherOnline(input(), square(approved).deps(memoryDb(seed(hold(60000))).db))).ok);
-  assert.ok((await sellLeatherOnline(input(), square(approved).deps(memoryDb(seed(hold(-1000))).db))).ok);
+  assert.ok(!(await square(approved).buy(memoryDb(seed(hold(60000))).db)).ok);
+  assert.ok((await square(approved).buy(memoryDb(seed(hold(-1000))).db)).ok);
 
-  const problem = (over: any) => (readLeatherCheckout({ ...buyer, ...over }, String) as any).error;
-  assert.match(problem({ customerEmail: "nope" }), /email/);
-  assert.match(problem({ shippingAddress: "" }), /address/);
-  assert.match(problem({ sourceId: "" }), /missing/);
-  assert.match(problem({ bagId: "a/b" }), /missing/);
-  assert.equal(problem({ deliveryMethod: "pickup", shippingAddress: "", customerName: "" }), undefined);
+  for (const [over, words] of [
+    [{ customerEmail: "nope" }, /email/],
+    [{ shippingAddress: "" }, /address/],
+    [{ sourceId: "" }, /missing/],
+    [{ bagId: "a/b" }, /no longer in the studio/]
+  ] as Array<[any, RegExp]>) {
+    const sq = square(approved);
+    assert.match((await sq.buy(memoryDb(seed()).db, over)).answer.error, words);
+    assert.equal(sq.sent.length, 0);
+  }
+  assert.ok((await square(approved).buy(memoryDb(seed()).db, { deliveryMethod: "pickup", shippingAddress: "", customerName: "" })).ok);
 
   // ── The register ──
   const crochet = { id: "mat1", name: "Ella B - Pore Green", price: 100, retailPrice: 100, stock: 1 };
@@ -215,7 +214,7 @@ async function run() {
     assert.equal(await leatherRegisterProblem(m.db, cart), "");
     const sell = (id: string) =>
       m.db.runTransaction(async (t: any) => {
-        const { missing, take } = await lockLeatherForRegister(m.db, t, cart);
+        const { missing, take } = await lockLeatherForSale(m.db, t, cart);
         return [missing, take(id, "2026-12-23T00:00:00.000Z").map(({ fields, ...bag }) => bag)];
       });
     const [missing, sold] = await sell("pos1");
@@ -226,7 +225,7 @@ async function run() {
     // Paid for at the till a second time: that customer has it, and the sale is to be looked into.
     assert.deepEqual((await sell("pos2"))[0], ["Belgrave 25 - Orange"]);
     assert.equal(m.bag(orange.id).soldOrderId, "pos2");
-    assert.ok(!(await sellLeatherOnline(input(), square(approved).deps(m.db))).ok, "a bag sold in person can't be bought online");
+    assert.ok(!(await square(approved).buy(m.db)).ok, "a bag sold in person can't be bought online");
   }
   {
     const m = memoryDb(seed(hold(60000)));

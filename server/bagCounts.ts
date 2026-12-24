@@ -1,5 +1,5 @@
 import { FieldValue } from "firebase-admin/firestore";
-import { isCheckoutHoldActive } from "../src/lib/checkoutHold";
+import { isCheckoutHoldActive, isHeldForAnother } from "../src/lib/checkoutHold";
 import { leatherBagName } from "../src/lib/leatherPieces";
 import { bagsTaken, donatedQuantity, fieldsToPutBack, type ReturnedBag, type TakenBag } from "../src/lib/orderBags";
 import { isEntryOfOrder } from "../src/lib/orderEntries";
@@ -68,23 +68,28 @@ export interface SoldBag extends CartBag {
 }
 
 /**
- * Reads the sale's crochet bags inside the register's transaction, before any writes. `take` takes them off. `missing`
+ * Reads the sale's crochet bags in the step that saves the sale, before any writes. `take` takes them off. `missing`
  * names the ones there weren't enough of: they are paid for and gone all the same, and someone else may have bought
- * them too.
+ * them too. `gone` names the ones that aren't in the studio any more. An order paid online gives its number, because
+ * its bag was kept for it.
  */
-export async function lockBagsForRegister(
+export async function lockBagsForSale(
   db: Db,
   transaction: FirebaseFirestore.Transaction,
-  cart: any[]
-): Promise<{ missing: string[]; take: (nowIso: string) => SoldBag[] }> {
+  cart: any[],
+  onlineOrderId?: string
+): Promise<{ missing: string[]; gone: string[]; take: (nowIso: string) => SoldBag[] }> {
   const found: Array<{ ref: FirebaseFirestore.DocumentReference; bag: any; line: CartBag; held: boolean }> = [];
+  const gone: string[] = [];
   for (const line of crochetBags(cart)) {
     const ref = db.collection(BAGS).doc(line.id);
     const bag = (await transaction.get(ref)).data();
-    if (bag) found.push({ ref, bag, line, held: isCheckoutHoldActive(bag) });
+    if (bag) found.push({ ref, bag, line, held: isHeldForAnother(bag, onlineOrderId) });
+    else gone.push(line.name);
   }
   return {
-    // One of them is for whoever is paying online right now
+    gone,
+    // One of them is for whoever else is paying online right now
     missing: found.filter(({ bag, line, held }) => readyCount(bag) < line.quantity + (held ? 1 : 0)).map(({ line }) => line.name),
     take: (nowIso) =>
       found.map(({ ref, bag, line, held }) => {

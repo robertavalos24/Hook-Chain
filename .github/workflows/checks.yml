@@ -74,6 +74,12 @@ jobs:
       - name: A register sale that is paid is saved, once, and never charged twice
         run: npm run test:register-saves
 
+      - name: An order that is paid on the website is saved, once, and never charged twice
+        run: npm run test:website-orders
+
+      - name: One press on the website's pay button is one payment
+        run: npm run test:card-payment
+
       - name: Entries in the books stay what they are
         run: npm run test:books
 

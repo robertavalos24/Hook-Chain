@@ -92,10 +92,21 @@ export async function startStudioServer(port: number, settings: Record<string, s
     tell,
     /** What is saved under a path such as "materials/navy". */
     saved: (at: string) => tell({ saved: at }),
+    /** Waits until the customer's email is out and noted on their order, which can come after the answer. */
+    emailed: async (orderId: string): Promise<boolean> => {
+      for (let tries = 0; tries < 200; tries++, await wait(10)) if ((await tell({ saved: `orders/${orderId}` }))?.messages?.length) return true;
+      return false;
+    },
     /** Every path of a collection that holds something. */
     paths: async (collection: string): Promise<string[]> => (await tell({ paths: true })).filter((at: string) => at.startsWith(`${collection}/`)),
     /** The copy of the records that the server keeps for itself, as it was last written down. */
     ownCopy: () => fs.readFileSync(path.join(room, "data/database.json"), "utf8"),
+    /** The first line with these words that the server wrote down, or an empty one. */
+    logged: async (words: string): Promise<string> => {
+      const find = () => log.split("\n").find((line) => line.includes(words)) || "";
+      for (let tries = 0; tries < 40 && !find(); tries++) await wait(25);
+      return find();
+    },
     /** The end of what the server wrote down, to show when a check fails. */
     log: () => log.slice(-1500),
     stop

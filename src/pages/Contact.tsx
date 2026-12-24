@@ -51,12 +51,13 @@ export const Contact: React.FC = () => {
   const [shippingPrice, setShippingPrice] = useState<number>(0);
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
-  // "Ask about this bag" links (leather page) start the message for the buyer.
+  // "Ask about this bag" links (leather page) and the checkouts' "message us" start the message for the buyer.
   const [formMessage, setFormMessage] = useState(() => {
     if (typeof window === 'undefined') return '';
-    const about = new URLSearchParams(window.location.search).get('about');
-    const clean = String(about || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
-    return clean ? `Hi! I’m interested in ${clean}. ` : '';
+    const asked = new URLSearchParams(window.location.search);
+    const clean = (name: string) => String(asked.get(name) || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
+    if (clean('payment')) return `Hi! I tried to pay for ${clean('payment')} and don’t know if it went through. `;
+    return clean('about') ? `Hi! I’m interested in ${clean('about')}. ` : '';
   });
   // Spam protection: a hidden field bots fill in, and when the form appeared
   const [formWebsite, setFormWebsite] = useState('');

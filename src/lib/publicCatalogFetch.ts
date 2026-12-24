@@ -24,6 +24,11 @@ export function peekPublicCatalog(): any | null {
   return cached && Date.now() - cached.at < CACHE_MS ? cached.body : null;
 }
 
+/** After a sale: the next page asks the shop again. */
+export function forgetPublicCatalog() {
+  cached = null;
+}
+
 /** Cached for a minute; pass { fresh: true } to force a new request (e.g. a retry button). */
 export function fetchPublicCatalog(opts: { fresh?: boolean } = {}): Promise<any> {
   if (!opts.fresh) {

@@ -11,8 +11,8 @@ function pretendSquare() {
   const cancelled = [];
   let refusing = false;
   const taken = new Map(); // the payments it took, by their key
-  // What goes wrong with a card: { declines: "CVV_FAILURE" }, or { loses: n } answers on the way back (or with `before`,
-  // the questions on the way there, so that nothing is charged).
+  // What goes wrong with a card: { declines: "CVV_FAILURE" } (or another refusal, with its `category`), or { loses: n }
+  // answers on the way back (or with `before`, the questions on the way there, so that nothing is charged).
   let cards = {};
 
   const lose = (before) => {
@@ -28,7 +28,7 @@ function pretendSquare() {
     if (paid && paid.request !== request) return refuse(400, "IDEMPOTENCY_KEY_REUSED", "The provided idempotency key has already been used.");
     if (!paid) {
       if ([...taken.values()].some(({ asked }) => asked.source_id === body.source_id)) return refuse(400, "CARD_TOKEN_USED", "The provided card token (nonce) was already used to process the payment or refund.");
-      if (cards.declines) return refuse(400, cards.declines, `Authorization error: '${cards.declines}'`, "PAYMENT_METHOD_ERROR");
+      if (cards.declines) return refuse(400, cards.declines, `Authorization error: '${cards.declines}'`, cards.category || "PAYMENT_METHOD_ERROR");
       const id = `sqpay${++made}`;
       paid = { request, asked: body, payment: { id, status: "COMPLETED", receipt_url: `https://squareup.example/receipt/${id}` } };
       taken.set(body.idempotency_key, paid);

@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { CHECKOUT_HOLD_MS } from "../src/lib/checkoutHold";
-import { GIFT_FEE } from "../src/lib/gift";
-import { leatherBagName, retouchedPhoto } from "../src/lib/leatherPieces";
+import { leatherBagName } from "../src/lib/leatherPieces";
+import { roundCurrency } from "../src/lib/orderPayments";
 import {
   DEFAULT_PREORDER_LIMIT,
   INVITE_HOURS,
@@ -13,7 +13,8 @@ import {
   takesPreorders,
   type WaitlistEntry
 } from "../src/lib/preorders";
-import { LEATHER_COLLECTION, LEATHER_ORDER_PREFIX, type LeatherCheckoutInput } from "./leatherSales";
+import { LEATHER_COLLECTION, LEATHER_ORDER_PREFIX, leatherOrder } from "./leatherSales";
+import { bagIdOn, ForCustomer, readDelivery, type ReadSale } from "./websiteOrders";
 
 /**
  * Preorders for leather bags. Every change to who has a place goes through one small record
@@ -86,183 +87,88 @@ export async function publicPreorderPlaces(db: Db, inviteToken = "") {
   };
 }
 
-/** Why the last step said no. `full` sends the customer to the waitlist. */
-class PlaceRefused extends Error {
-  constructor(message: string, readonly full = false) {
-    super(message);
-  }
-}
-
 const FULL_MESSAGE = "All the preorder places are taken right now. Nothing was charged. Join the waitlist and we’ll email you when one opens.";
 
-/** Keeps a place while the card is charged. Throws PlaceRefused when there isn't one. */
-async function takePlace(db: Db, bagId: string, paymentKey: string, inviteToken: string): Promise<{ piece: any; inviteId: string }> {
+/** Where the place is kept that a payment is for: under its own number, or under the invited customer's. */
+const placeFor = (book: PreorderBook, paymentKey: string) =>
+  Object.keys(book.held).find((id) => id === paymentKey || book.held[id].payment?.id === paymentKey);
+
+/** Keeps a place while the card is charged. Throws the reason when there isn't one. */
+async function takePlace(db: Db, bagId: string, paymentKey: string, inviteToken: string): Promise<any> {
   return db.runTransaction(async (transaction) => {
     const now = Date.now();
     const pieceSnap = await transaction.get(db.collection(LEATHER_COLLECTION).doc(bagId));
     const piece: any = pieceSnap.exists ? { ...pieceSnap.data(), id: bagId } : null;
     const book = await readBook(db, now, transaction);
     if (!piece || piece.visible === false || !takesPreorders(piece)) {
-      throw new PlaceRefused("This bag isn’t taking preorders right now. Nothing was charged.");
+      throw new ForCustomer("This bag isn’t taking preorders right now. Nothing was charged.", 409);
     }
     const until = inMs(now, CHECKOUT_HOLD_MS);
     if (inviteToken) {
       const invite = findInvite(book, inviteToken, now);
       const place = invite && book.held[invite.id];
-      if (!invite || !place) throw new PlaceRefused("This invitation has run out or was already used. Nothing was charged. Message us and we’ll help.");
-      if (place.payment && stillAhead(place.payment.until, now)) {
-        throw new PlaceRefused("A payment with this invitation is already going through. Give it a few minutes before trying again.");
+      if (!invite || !place) throw new ForCustomer("This invitation has run out or was already used. Nothing was charged. Message us and we’ll help.", 409);
+      if (place.payment && place.payment.id !== paymentKey && stillAhead(place.payment.until, now)) {
+        throw new ForCustomer("A payment with this invitation is already going through. Give it a few minutes before trying again.", 409);
       }
       // The place outlasts the payment, even when the invitation is about to run out.
       book.held[invite.id] = { until: place.until > until ? place.until : until, payment: { id: paymentKey, until } };
-      saveBook(db, transaction, book);
-      return { piece, inviteId: invite.id };
+    } else {
+      if (book.open < 1 && !book.held[paymentKey]) throw new ForCustomer(FULL_MESSAGE, 409, true);
+      book.held[paymentKey] = { until };
     }
-    if (book.open < 1) throw new PlaceRefused(FULL_MESSAGE, true);
-    book.held[paymentKey] = { until };
     saveBook(db, transaction, book);
-    return { piece, inviteId: "" };
+    return piece;
   });
 }
 
 /** Lets go of a place after a declined card. An invited customer keeps theirs and can try another card. */
-async function letGoOfPlace(db: Db, paymentKey: string, inviteId: string): Promise<void> {
+async function letGoOfPlace(db: Db, paymentKey: string): Promise<void> {
   await db.runTransaction(async (transaction) => {
     const book = await readBook(db, Date.now(), transaction);
-    if (!inviteId) delete book.held[paymentKey];
-    else if (book.held[inviteId]?.payment?.id === paymentKey) delete book.held[inviteId].payment;
+    const place = placeFor(book, paymentKey);
+    if (!place) return;
+    if (place === paymentKey) delete book.held[place];
+    else delete book.held[place].payment;
     saveBook(db, transaction, book);
   });
 }
 
-export interface PreorderDeps {
-  db: Db;
-  square: { baseUrl: string; accessToken: string; locationId: string };
-  fetch: typeof fetch;
-  /** Called with the order when Square has charged the card but the database would not save it. */
-  onUnsavedPaidOrder: (order: any, error: any) => Promise<void> | void;
-  /** Called when Square never answered, so nobody knows yet whether the card was charged. */
-  onUnclearPayment: (details: LeatherCheckoutInput & { orderId: string; bagName: string; total: number; deposit: number }) => void;
-}
-
-export type PreorderResult = { ok: true; order: any } | { ok: false; status: number; error: string; full?: boolean };
-
-/** Takes one preorder: keep a place, charge half through Square at the studio's price, then save the order. */
-export async function placeLeatherPreorder(input: LeatherCheckoutInput & { inviteToken?: string }, deps: PreorderDeps): Promise<PreorderResult> {
-  const { db, square } = deps;
-  const { inviteToken = "", ...details } = input;
-  const key = `${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
-  const orderId = `preorder_${key}`;
-  // Square's notice about this payment is skipped by its "leather_" start: the order is saved right here.
-  // The balance is paid later under the order's own number, which that check must not match.
-  const depositReference = `${LEATHER_ORDER_PREFIX}dep_${key}`;
-
-  let taken: { piece: any; inviteId: string };
-  try {
-    taken = await takePlace(db, input.bagId, key, inviteToken);
-  } catch (err: any) {
-    if (err instanceof PlaceRefused) return { ok: false, status: 409, error: err.message, full: err.full };
-    throw err;
-  }
-  const { piece, inviteId } = taken;
-
-  const giftFee = input.isGift ? GIFT_FEE : 0;
-  const total = Math.round((Number(piece.price) + giftFee) * 100) / 100;
-  const { deposit, balance } = preorderAmounts(total);
-  const bagName = leatherBagName(piece);
-
-  const askSquare = async () => {
-    const response = await deps.fetch(`${square.baseUrl}/v2/payments`, {
-      method: "POST",
-      headers: {
-        "Square-Version": "2024-05-15",
-        Authorization: `Bearer ${square.accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        source_id: input.sourceId,
-        idempotency_key: depositReference,
-        amount_money: { amount: Math.round(deposit * 100), currency: "USD" },
-        location_id: square.locationId,
-        buyer_email_address: input.customerEmail,
-        reference_id: depositReference,
-        note: `Hook & Chain leather preorder, deposit: ${bagName}`
-      })
-    });
-    return { accepted: response.ok, data: (await response.json()) as any };
-  };
-
-  let answer: { accepted: boolean; data: any };
-  try {
-    // Asking again with the same key can't charge twice: Square returns the first payment.
-    answer = await askSquare().catch(() => askSquare());
-  } catch (err: any) {
-    // The card may have been charged, so the place stays held until the hold runs out.
-    console.error("[Leather Preorder] No answer from Square for", orderId, err?.message || err);
-    deps.onUnclearPayment({ ...details, orderId, bagName, total, deposit });
-    return { ok: false, status: 502, error: "We couldn’t confirm the payment with Square. Please message us before trying again, so you aren’t charged twice." };
-  }
-  const payment = answer.data?.payment;
-  if (!answer.accepted || answer.data?.errors || !payment?.id) {
-    await letGoOfPlace(db, key, inviteId).catch((err) => console.warn("[Leather Preorder] The place was not let go:", err?.message || err));
-    return { ok: false, status: 400, error: answer.data?.errors?.[0]?.detail || "Your card was declined. Please check the details or try another card." };
-  }
-
-  const nowIso = new Date().toISOString();
-  const photo = retouchedPhoto(String(piece.photos?.[0] || ""));
-  const order: any = {
-    id: orderId,
-    orderId,
-    preorder: true,
-    material: "leather",
-    source: "online_boutique",
-    bagId: input.bagId,
-    bagName,
-    bagPhoto: photo.startsWith("/") ? `https://hookandchain.co${photo}` : photo,
-    dueDate: piece.preorderReady,
-    paymentId: payment.id,
-    receiptUrl: payment.receipt_url || "",
-    tenderType: "SQUARE_CARD",
-    total,
-    totalPrice: total,
-    payments: [{ id: `pay_${payment.id}`, amount: deposit, date: nowIso, method: "square", squarePaymentId: payment.id, type: "deposit" }],
-    amountPaid: deposit,
-    balanceDue: balance,
-    paymentStatus: "deposit_paid",
-    deliveryMethod: input.deliveryMethod,
-    shippingFee: 0,
-    customerName: input.customerName,
-    customerEmail: input.customerEmail,
-    customerPhone: input.customerPhone,
-    shippingAddress: input.shippingAddress,
-    isGift: input.isGift,
-    giftNote: input.giftNote,
-    giftFee,
-    ...(input.isGift ? { notes: `Gift wrap & note (+$${GIFT_FEE})${input.giftNote ? ` - note: "${input.giftNote}"` : ""}` } : {}),
-    status: "Deposit Paid",
-    createdAt: nowIso,
-    updatedAt: nowIso
-  };
-
-  // The order takes over the place that was held for the payment.
-  const saveOrder = () =>
-    db.runTransaction(async (transaction) => {
+/** A preorder: a place is kept while half the price is charged, and the order takes it over. */
+export const preorderSale: ReadSale = (form, id, db) => {
+  const { buyer, problem } = readDelivery(form, "Leather customer");
+  const paymentKey = id.replace("preorder_", "");
+  return {
+    buyer,
+    problem,
+    // Square's notice about this payment is skipped by its "leather_" start: the order is saved by the checkout.
+    // The balance is paid later under the order's own number, which that check must not match.
+    reference: `${LEATHER_ORDER_PREFIX}dep_${paymentKey}`,
+    keep: async () => {
+      const piece = await takePlace(db, bagIdOn(form), paymentKey, String(form.inviteToken || ""));
+      const total = roundCurrency(Number(piece.price) + buyer.giftFee);
+      const order = { ...leatherOrder(piece), preorder: true, dueDate: piece.preorderReady };
+      return { order, total, due: preorderAmounts(total).deposit, note: `Hook & Chain leather preorder, deposit: ${order.bagName}` };
+    },
+    letGo: () => letGoOfPlace(db, paymentKey),
+    lock: async (transaction) => {
       const book = await readBook(db, Date.now(), transaction);
-      delete book.held[inviteId || key];
-      saveBook(db, transaction, book);
-      transaction.set(db.collection("orders").doc(orderId), order);
-      if (inviteId && book.waitlist.some((entry) => entry.id === inviteId)) {
-        transaction.update(waitlistRef(db, inviteId), { status: "ordered", orderId, orderedAt: nowIso, token: "" });
-      }
-    });
-  try {
-    await saveOrder().catch(() => saveOrder());
-  } catch (err: any) {
-    console.error("[Leather Preorder] Paid order was not saved:", orderId, payment.id, err?.message || err);
-    await deps.onUnsavedPaidOrder(order, err);
-  }
-  return { ok: true, order };
-}
+      return {
+        missing: [],
+        take: (nowIso) => {
+          const place = placeFor(book, paymentKey);
+          if (place) {
+            delete book.held[place];
+            saveBook(db, transaction, book);
+          }
+          const invited = book.waitlist.find((entry) => entry.id === place);
+          if (invited) transaction.update(waitlistRef(db, invited.id), { status: "ordered", orderId: id, orderedAt: nowIso, token: "" });
+          return [];
+        }
+      };
+    }
+  };
+};
 
 // ── Waitlist ──────────────────────────────────────────────────────────
 

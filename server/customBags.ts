@@ -3,7 +3,8 @@
  * choices a customer made. The public list and the checkout both go by it, so they always agree.
  */
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "../src/lib/constants";
-import { asInShop, called, firstChoice, isHandleOnly, withoutThe } from "../src/lib/customStyles";
+import { asInShop, called, firstChoice, isHandleOnly, nameWithSize, withoutThe } from "../src/lib/customStyles";
+import { shortDollars } from "../src/lib/money";
 import { normalizePublicImageUrl, stripBagNameArticle } from "../src/lib/publicMedia";
 import { isItemPublished } from "../src/lib/publishedFilter";
 import { amountOf, isExtraCostYarn, isYarnColour, yarnSurchargeFor } from "../src/lib/yarnPricing";
@@ -126,30 +127,76 @@ interface Offer {
   steps: any[];
 }
 
+/** What a customer chose, as the shop lists it. */
+interface Chosen {
+  style: Offer["styles"][number];
+  size?: Offer["styles"][number]["yarnVariants"][number];
+  colour?: Offer["colours"][number];
+  options: Array<{ stepId: string; optionId: string; title: string; name: string; price: number }>;
+}
+
 /**
  * What a bag costs with the choices a customer made, or else which of them is gone. Prices the page sent don't count.
  * A page that was opened before it sent the ids is understood by the names.
  */
-export function priceCustomBag(order: any, { styles, colours, steps }: Offer) {
+export function priceCustomBag(
+  order: any,
+  { styles, colours, steps }: Offer
+): { gone: string } | { basePrice: number; yarnSurcharge: number; addonsSurcharge: number; chosen: Chosen } {
   const withId = <T extends { id?: unknown }>(id: unknown, all: T[]) => all.find((one) => String(one.id) === String(id));
 
   const style = order?.styleId ? withId(order.styleId, styles) : called(order?.baseModel || order?.model, styles);
   if (!style) return { gone: "That style" };
-  const size = order.variation ? called(order.variation, style.yarnVariants) : style;
-  if (!size) return { gone: "That size" };
+  const size = order.variation ? called(order.variation, style.yarnVariants) : undefined;
+  if (order.variation && !size) return { gone: "That size" };
 
   const colourId = order.yarnId || order.selectedYarn?.id;
   const colourName = order.selectedColor || order.color;
   const colour = colourId ? withId(colourId, colours) : called(colourName, colours);
   if (!colour && (colourId || colourName)) return { gone: "That colour" };
 
-  let addonsSurcharge = 0;
+  const options: Chosen["options"] = [];
   for (const chosen of [order.selectedBreakdown, order.customizations].find(Array.isArray) ?? []) {
-    const options = steps.filter((step) => (chosen?.stepId ? step.id === chosen.stepId : step.title === chosen?.title)).flatMap((step) => step.options ?? []);
-    const option = options.find((each) => (chosen?.optionId ? (each.id || each.name) === chosen.optionId : each.name === chosen?.name));
+    const offered = steps
+      .filter((step) => (chosen?.stepId ? step.id === chosen.stepId : step.title === chosen?.title))
+      .flatMap((step) => (step.options ?? []).map((each: any) => ({ stepId: step.id, optionId: each.id || each.name, title: step.title, name: each.name, price: amountOf(each.surcharge) })));
+    const option = offered.find((each) => (chosen?.optionId ? each.optionId === chosen.optionId : each.name === chosen?.name));
     if (!option) return { gone: `“${chosen?.name}”` };
-    addonsSurcharge += amountOf(option.surcharge);
+    options.push(option);
   }
 
-  return { basePrice: size.retailPrice as number, yarnSurcharge: colour?.surcharge ?? 0, addonsSurcharge };
+  return {
+    basePrice: (size ?? style).retailPrice,
+    yarnSurcharge: colour?.surcharge ?? 0,
+    addonsSurcharge: options.reduce((sum, option) => sum + option.price, 0),
+    chosen: { style, size, colour, options }
+  };
+}
+
+/** What the customer wrote. A page that was opened before it sent that by itself has it in the notes, between its own lines. */
+const customersWords = ({ customerNotes, notes }: any): string =>
+  String(customerNotes ?? /^Patron Notes: ([\s\S]*?) \| (?:Authorized Via|Colorway): /.exec(String(notes ?? ""))?.[1] ?? "").trim().slice(0, 1000);
+
+/** What a custom order says of its bag: what was chosen, as the shop lists it, and what the customer wrote. */
+export function customOrder(form: any, { style, size, colour, options }: Chosen) {
+  const name = nameWithSize(style.name, size?.name);
+  const extra = (price: number) => (price > 0 ? ` (+${shortDollars(price)})` : "");
+  const words = customersWords(form);
+  return {
+    bagName: name,
+    model: name,
+    baseModel: style.name,
+    variation: size?.name ?? null,
+    styleId: style.id,
+    yarnId: colour?.id ?? null,
+    yarnColorName: colour?.name ?? "",
+    selectedBreakdown: options,
+    notes: [
+      colour && `Colour: ${colour.name}${extra(colour.surcharge)}.`,
+      ...options.map((option) => `${option.title}: ${option.name}${extra(option.price)}.`),
+      words && `From the customer: “${words}”`
+    ]
+      .filter(Boolean)
+      .join("\n")
+  };
 }

@@ -705,10 +705,10 @@ async function run() {
     }
 
     // What the customer or somebody else did is told as it is
-    const inBetween = (navy: unknown) => ({ meanwhile: { "materials/navy": navy } });
+    const inBetween = (navy: unknown) => ({ put: { "materials/navy": navy } });
     const REASONS: Array<[when: string, trouble: Record<string, unknown>, typed: Fields, status: number]> = [
       ["with a code that can't be used", {}, { discountCode: "OLD" }, 400],
-      ...(body === forBag ? [["with a bag number that can't be one", {}, { bagId: "na/vy" }, 404] as [string, Fields, Fields, number]] : []),
+      ...(body === forBag ? [["with a bag number that can't be one", {}, { bagId: "na/vy" }, 409] as [string, Fields, Fields, number]] : []),
       ...(keepsTheBag
         ? ([
             ["for a bag that is deleted in between", inBetween(null), {}, 409],

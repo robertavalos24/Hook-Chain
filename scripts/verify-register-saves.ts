@@ -10,7 +10,7 @@ import { within } from "../src/lib/timeLimit";
 import { startStudioServer } from "./studioServer";
 
 const ANA = "ana@example.com";
-const { ask, askAsCustomer, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.REGISTER_SAVES_PORT || 3985), {
+const { ask, askAsCustomer, tell, saved, emailed, paths, log, stop } = await startStudioServer(Number(process.env.REGISTER_SAVES_PORT || 3985), {
   SQUARE_ACCESS_TOKEN: "made-up",
   SQUARE_LOCATION_ID: "made-up",
   SMTP_USER: "studio@example.com",
@@ -83,10 +83,12 @@ async function squaresAnswers() {
     [400, no("CARD_TOKEN_EXPIRED", "INVALID_REQUEST_ERROR"), "That took too long. Type the card in again."],
     [400, no("PAN_FAILURE"), "The card number isn't right."],
     [400, no("CARD_NOT_SUPPORTED"), "That kind of card can't be used here."],
+    [400, no("INVALID_EMAIL_ADDRESS", "INVALID_REQUEST_ERROR"), "That email address doesn't look right. Please check it."],
     [401, no("UNAUTHORIZED", "AUTHENTICATION_ERROR"), "Square refused the payment: Square's own words."],
     [400, no("BAD_REQUEST", "INVALID_REQUEST_ERROR", ""), "Square refused the payment: BAD_REQUEST"]
   ] as Array<[number, any, string]>) {
-    assert.deepStrictEqual(await answered(status, body), { card: "not charged", reason, asked: 1 }, reason);
+    const setUp = reason.startsWith("Square refused") ? { setUp: true } : {};
+    assert.deepStrictEqual(await answered(status, body), { card: "not charged", reason, ...setUp, asked: 1 }, reason);
   }
   // Nobody knows: it's asked once more, and then the register is told that it isn't clear.
   for (const [status, body] of [
@@ -174,6 +176,14 @@ async function run() {
     assert.deepStrictEqual(answers.map((answer) => answer.status), [200, 200]);
     assert.deepStrictEqual([await books(), await left("rust")], [ONCE(both), 4], "two at the same time");
   }
+
+  // ---- The seller doesn't wait for long while the mailbox and the studio's sheet give no answer ----
+  await tell({ seed: SHOP, hang: "outside" });
+  const inTheQueue = inSquareApp({ cart: [RUST] });
+  assert.strictEqual((await send(inTheQueue)).status, 200);
+  assert.deepStrictEqual([await books(), (await tell({ mails: true })).length], [ONCE(inTheQueue), 1], "the receipt isn't tried again while somebody waits");
+  await tell({ hang: "" });
+  assert.ok(await emailed(inTheQueue.saleId), "it goes out all the same");
 
   // ---- The card isn't taken ----
   await tell({ seed: SHOP, cards: { declines: "GENERIC_DECLINE" } });
