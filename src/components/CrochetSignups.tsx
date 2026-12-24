@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { dallasDay } from '../lib/dallasDay';
 import { downloadCsv, toCsv } from '../lib/studioReports';
 import { readReply } from '../lib/studioSave';
 
@@ -35,7 +36,7 @@ export default function CrochetSignups() {
     if (!list) return;
     downloadCsv(
       'hook-and-chain-crochet-signups.csv',
-      toCsv(['Email', 'First name', 'Signed up'], list.map((s) => [s.email, s.name || '', (s.createdAt || '').slice(0, 10)]))
+      toCsv(['Email', 'First name', 'Signed up'], list.map((s) => [s.email, s.name || '', dallasDay(s.createdAt)]))
     );
   };
 

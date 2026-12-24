@@ -2,6 +2,8 @@
  * Markets shown on the public "Find us" page: upcoming or on now, not hidden,
  * soonest first. Only the public details leave the studio (no booth fees or notes).
  */
+import { dallasToday } from "./dallasDay";
+
 export interface PublicMarket {
   id: string;
   name: string;
@@ -13,12 +15,6 @@ export interface PublicMarket {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Today's date in Dallas as "YYYY-MM-DD". */
-export function dallasToday(now: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-  return parts;
-}
 
 export function toPublicMarkets(markets: any[], today: string = dallasToday()): PublicMarket[] {
   return (markets || [])

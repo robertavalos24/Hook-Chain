@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Check, Mail, Trash2, Ticket } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
-import { discountLabel, discountToday, type DiscountCode } from '../lib/discounts';
+import { dallasToday } from '../lib/dallasDay';
+import { discountLabel, type DiscountCode } from '../lib/discounts';
 import { readReply, whyNotSaved, whyNotSent } from '../lib/studioSave';
 
 const field = 'w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-stone-300 rounded-md focus:outline-none focus:border-[#7A5D33]';
@@ -11,7 +12,7 @@ const EMPTY = { code: '', type: 'percent' as 'percent' | 'amount', value: '', ap
 
 function statusOf(d: DiscountCode): { text: string; tone: string } {
   if (!d.active) return { text: 'Paused', tone: 'bg-stone-100 text-stone-600' };
-  if (d.expiresOn && discountToday() > d.expiresOn) return { text: 'Expired', tone: 'bg-stone-100 text-stone-600' };
+  if (d.expiresOn && dallasToday() > d.expiresOn) return { text: 'Expired', tone: 'bg-stone-100 text-stone-600' };
   if (d.maxUses && (d.uses || 0) >= d.maxUses) return { text: 'Used up', tone: 'bg-stone-100 text-stone-600' };
   return { text: 'Live', tone: 'bg-emerald-50 text-emerald-800 border border-emerald-200' };
 }

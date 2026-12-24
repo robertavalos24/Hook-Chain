@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, ExternalLink } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { dallasDay } from '../lib/dallasDay';
 import { downloadCsv, toCsv } from '../lib/studioReports';
 import { readReply } from '../lib/studioSave';
 
@@ -36,7 +37,7 @@ export default function LeatherSignups() {
     if (!list) return;
     downloadCsv(
       'hook-and-chain-leather-signups.csv',
-      toCsv(['Email', 'First name', 'Interested in', 'Signed up'], list.map((s) => [s.email, s.name || '', (s.interests || []).map((i) => INTEREST_LABEL[i] || i).join('; '), (s.createdAt || '').slice(0, 10)]))
+      toCsv(['Email', 'First name', 'Interested in', 'Signed up'], list.map((s) => [s.email, s.name || '', (s.interests || []).map((i) => INTEREST_LABEL[i] || i).join('; '), dallasDay(s.createdAt)]))
     );
   };
 

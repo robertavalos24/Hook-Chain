@@ -137,6 +137,7 @@ import {
   orderRowDetailLine,
   orderTrackingLink,
   orderShippingAddress,
+  newestFirst,
   type OrderMenuAction,
 } from '../lib/orderRows';
 import { boardBagName, matchesOrderSearch } from '../lib/productionBoard';
@@ -149,6 +150,7 @@ import MaterialSwitch from '../components/MaterialSwitch';
 import { bagColour, bagNameFrom, lineNames, matchesMaterial, orderMaterial, type MaterialFilter } from '../lib/saleMaterial';
 import CustomerList from '../components/CustomerList';
 import YarnColoursCard from '../components/YarnColoursCard';
+import { dayInWords, dayOf, daysSince, placedTime } from '../lib/dallasDay';
 import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
@@ -1338,7 +1340,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const eventMatch = String(o.notes || '').match(/Event:\s*([^.\n]+)/i);
       if (eventMatch && eventMatch[1].trim()) eventName = eventMatch[1].trim();
 
-      const date = o.date || (o.createdAt ? o.createdAt.split('T')[0] : '');
+      const date = dayOf(o);
       const fmvMatch = notes.match(/fmv:\s*\$?([0-9.]+)/i);
       const amount = Number(o.retailValue) || (fmvMatch ? parseFloat(fmvMatch[1]) : 80);
 
@@ -1372,7 +1374,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       if (!cat.includes('donation')) return;
 
       const eventName = b.eventName || b.customerName || 'Community Charity';
-      const date = b.date || (b.createdAt ? b.createdAt.split('T')[0] : '');
+      const date = dayOf(b);
       const amount = Number(b.retailValue || b.amount || 80);
       const qty = Number(b.quantity) || 1;
 
@@ -1574,36 +1576,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     });
   }, [orders]);
 
-  // Order Timestamp & Formatting Helpers
-  const getOrderTimestamp = useCallback((order: any): number => {
-    if (order.createdAt) {
-      const t = new Date(order.createdAt).getTime();
-      if (!isNaN(t) && t > 0) return t;
-    }
-    if (order.date) {
-      const t = new Date(order.date).getTime();
-      if (!isNaN(t) && t > 0) return t;
-    }
-    if (order.timestamp) {
-      const t = new Date(order.timestamp).getTime();
-      if (!isNaN(t) && t > 0) return t;
-    }
-    const idStr = String(order.id || order.orderId || '');
-    const match = idStr.match(/\d{12,14}/);
-    if (match) {
-      const t = Number(match[0]);
-      if (!isNaN(t) && t > 1500000000000) return t;
-    }
-    return 0;
-  }, []);
-
-  const getDaysSinceOrder = useCallback((order: any): number => {
-    const ts = getOrderTimestamp(order);
-    if (!ts || ts <= 0) return 0;
-    const diffMs = Math.max(0, Date.now() - ts);
-    return Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  }, [getOrderTimestamp]);
-
   // Orders with a balance due (balanceDue > 0), sorted oldest first
   const owedOrders = useMemo(() => {
     return orders
@@ -1612,31 +1584,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         const norm = normalizeOrderPayments(o);
         return norm.balanceDue > 0.009;
       })
-      .sort((a, b) => {
-        const tA = getOrderTimestamp(a);
-        const tB = getOrderTimestamp(b);
-        return tA - tB;
-      });
-  }, [orders, isOrderDonation, getOrderTimestamp]);
+      .sort((a, b) => placedTime(a) - placedTime(b));
+  }, [orders, isOrderDonation]);
+
+  // The records come in the order of their numbers.
+  const ordersNewestFirst = useMemo(() => newestFirst(orders), [orders]);
 
   const [ordersStatusFilter, setOrdersStatusFilter] = useState<string>('all');
   const [ordersMaterial, setOrdersMaterial] = useState<MaterialFilter>('all');
   const [ordersDateFrom, setOrdersDateFrom] = useState<string>('');
   const [ordersDateTo, setOrdersDateTo] = useState<string>('');
-
-  const getOrderIsoDate = useCallback((order: any): string => {
-    if (order?.date && /^\d{4}-\d{2}-\d{2}/.test(String(order.date))) {
-      return String(order.date).slice(0, 10);
-    }
-    if (order?.createdAt && /^\d{4}-\d{2}-\d{2}/.test(String(order.createdAt))) {
-      return String(order.createdAt).slice(0, 10);
-    }
-    const ts = getOrderTimestamp(order);
-    if (ts > 0) {
-      return new Date(ts).toISOString().slice(0, 10);
-    }
-    return '';
-  }, [getOrderTimestamp]);
 
   const hasActiveOrderFilters =
     ordersFilter !== 'all' ||
@@ -1725,7 +1682,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // Filtered Orders for Queue Tab
   const filteredOrders = useMemo(() => {
-    const baseList = ordersFilter === 'owed' ? owedOrders : orders;
+    const baseList = ordersFilter === 'owed' ? owedOrders : ordersNewestFirst;
     return baseList.filter(o => {
       if (!matchesMaterial(orderMaterial(o), ordersMaterial)) return false;
       const s = (o.status || '').toLowerCase();
@@ -1760,7 +1717,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       }
 
       if (ordersDateFrom || ordersDateTo) {
-        const isoDate = getOrderIsoDate(o);
+        const isoDate = dayOf(o);
         if (!isoDate) return false;
         if (ordersDateFrom && isoDate < ordersDateFrom) return false;
         if (ordersDateTo && isoDate > ordersDateTo) return false;
@@ -1769,7 +1726,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       return matchesOrderSearch(o, ordersSearch, orderBagName(o));
     });
   }, [
-    orders,
+    ordersNewestFirst,
     owedOrders,
     ordersFilter,
     ordersStatusFilter,
@@ -1778,7 +1735,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     ordersDateTo,
     ordersSearch,
     isOrderDonation,
-    getOrderIsoDate,
     orderBagName
   ]);
 
@@ -1892,33 +1848,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     );
   }, [owedOrders]);
 
-  const formatOrderDate = useCallback((order: any): string => {
-    const ts = getOrderTimestamp(order);
-    if (ts > 0) {
-      return new Date(ts).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric'
-      });
-    }
-    if (order.date) return String(order.date);
-    return 'Recent';
-  }, [getOrderTimestamp]);
+  const formatOrderDate = useCallback((order: any): string => dayInWords(dayOf(order)) || 'Recent', []);
 
   // Sequential order number map starting from #0 onwards (sorted chronologically)
   const orderNumberMap = useMemo(() => {
     const map = new Map<string, number>();
-    const sorted = [...orders].sort((a, b) => {
-      const tA = getOrderTimestamp(a);
-      const tB = getOrderTimestamp(b);
-      return tA - tB;
-    });
+    const sorted = [...orders].sort((a, b) => placedTime(a) - placedTime(b));
     sorted.forEach((o, index) => {
       const key = String(o.id || o.orderId);
       map.set(key, index);
     });
     return map;
-  }, [orders, getOrderTimestamp]);
+  }, [orders]);
 
   // Helper to distinguish raw supplies from finished bags
   const isRawMaterial = useCallback((m: any) => {
@@ -2210,7 +2151,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
           <div className="flex items-center gap-2 sm:gap-3">
             <StudioSearch
-              orders={orders}
+              orders={ordersNewestFirst}
               bags={readyMadeBags}
               onOpenOrder={(order) => setEditOrderModalTarget(order)}
               onOpenBag={(bag) => {
@@ -2650,7 +2591,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       ) : (
                         paginatedOrders.map((o) => {
                           const paymentNorm = normalizeOrderPayments(o);
-                          const daysSince = getDaysSinceOrder(o);
+                          const daysAgo = daysSince(dayOf(o));
                           const orderDate = formatOrderDate(o);
                           const isRowMenuOpen = openOrderMenuId === String(o.id);
 
@@ -2696,7 +2637,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 className="py-3.5 px-4 text-stone-700 whitespace-nowrap"
                               >
                                 <span className="font-bold text-stone-900">
-                                  {daysSince} {daysSince === 1 ? 'day' : 'days'}
+                                  {daysAgo} {daysAgo === 1 ? 'day' : 'days'}
                                 </span>
                                 <span className="block text-[10px] text-stone-400">
                                   ({orderDate})

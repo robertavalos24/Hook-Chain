@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { isCheckoutHoldActive, isHeldForAnother } from "../src/lib/checkoutHold";
+import { dallasDay } from "../src/lib/dallasDay";
 import { leatherBagName } from "../src/lib/leatherPieces";
 import { bagsTaken, donatedQuantity, fieldsToPutBack, type ReturnedBag, type TakenBag } from "../src/lib/orderBags";
 import { isEntryOfOrder } from "../src/lib/orderEntries";
@@ -202,7 +203,7 @@ export async function donateBag(
     };
     const entry = {
       ...more,
-      date: more.date || nowIso.split("T")[0],
+      date: more.date || dallasDay(nowIso),
       description: more.description || `Donation: ${quantity}x ${name} to ${to}`,
       receiptStatus: more.receiptStatus || "Completed",
       id: entryRef.id,

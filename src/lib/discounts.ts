@@ -121,8 +121,3 @@ export function evaluateDiscount(
   if (!(amountOff > 0)) return fail('That code doesn’t take anything off this order.');
   return { ok: true, amountOff, label };
 }
-
-/** Today's date in Dallas, "YYYY-MM-DD" (codes end at the end of their last day there). */
-export function discountToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}

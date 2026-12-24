@@ -23,6 +23,7 @@ let settings = {};
 const db = {
   settings: (given) => memory.db.settings((settings = given)),
   collection: (name) => memory.db.collection(name),
+  getAll: (...records) => memory.db.getAll(...records),
   listCollections: () => memory.db.listCollections(),
   batch: () => memory.db.batch(),
   runTransaction: (work) => memory.db.runTransaction(work)
@@ -62,6 +63,8 @@ globalThis.fetch = async (url, options = {}) => {
 let ahead = 0;
 const clock = Date.now;
 Date.now = () => clock() + ahead * 1000;
+// `new Date()` asks the computer itself, so it has to be told as well.
+globalThis.Date = new Proxy(Date, { construct: (Real, given, made) => Reflect.construct(Real, given.length ? given : [Real.now()], made) });
 
 // While something gives no answer, waiting for it goes faster.
 let hurry = 1;

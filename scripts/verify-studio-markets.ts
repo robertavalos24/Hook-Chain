@@ -10,16 +10,16 @@ import {
   formatStudioMarketTimes,
   sortStudioMarkets,
   marketWebsiteState,
-  pickRegisterMarket,
-  dallasToday
+  pickRegisterMarket
 } from "../src/lib/publicMarkets";
+import { dallasDay } from "../src/lib/dallasDay";
 import { summarizeSalesByPlace } from "../src/lib/marketSales";
 import { placeInWords, salePlace, soldInPerson } from "../src/lib/salePlace";
 
 const TODAY = "2026-12-22";
 
 // "Today" is the date in Dallas. At 8:30 in the evening there, the date elsewhere is already tomorrow.
-assert.strictEqual(dallasToday(new Date("2026-12-23T02:30:00Z")), "2026-12-22", "a market added in the evening is dated today, not tomorrow");
+assert.strictEqual(dallasDay("2026-12-23T02:30:00Z"), "2026-12-22", "a market added in the evening is dated today, not tomorrow");
 
 // When a market is. The date decides, as it does on the public "Find us" page.
 assert.strictEqual(

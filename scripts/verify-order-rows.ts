@@ -17,9 +17,11 @@ import {
   orderTrackingLink,
   orderShippingAddress,
   todayPipeline,
-  latestOrders
+  latestOrders,
+  newestFirst
 } from "../src/lib/orderRows";
 import { boardNextStep, boardFlags } from "../src/lib/productionBoard";
+import { dayOf } from "../src/lib/dallasDay";
 
 const iso = (y: number, m: number, d: number) => new Date(y, m - 1, d, 10, 0, 0).toISOString();
 const paid = (amount: number) => [{ id: "p1", amount, date: iso(2026, 12, 1), method: "square", type: "deposit" }];
@@ -340,6 +342,25 @@ assert.deepStrictEqual(
   ["ord_1766000000000", "ord_1765000000000", "ord_7"],
   "an older order is placed by the time in its id; a short number is not a time"
 );
+
+// ---- The Orders list -------------------------------------------------------------------
+// The records come in the order of their numbers, so by the kind of order and the oldest first.
+const listed = [
+  order({ id: "boutique_1", createdAt: "2026-12-10T18:00:00.000Z" }),
+  order({ id: "comm_1", createdAt: "2026-12-23T02:00:00.000Z" }),
+  order({ id: "comm_2", createdAt: "2026-12-23T03:00:00.000Z" }),
+  order({ id: "donation_1", createdAt: "2026-12-23T04:00:00.000Z", date: "2026-12-05" }),
+  order({ id: "none", createdAt: "" }),
+  order({ id: "ord_1796100000000", createdAt: "" }),
+  order({ id: "pos_order_1", createdAt: "2026-12-23T06:30:00.000Z" })
+];
+assert.deepStrictEqual(
+  newestFirst(listed).map((o) => `${o.id} ${dayOf(o)}`),
+  ["pos_order_1 2026-12-23", "comm_2 2026-12-22", "comm_1 2026-12-22", "boutique_1 2026-12-10", "donation_1 2026-12-05", "ord_1796100000000 2026-11-30", "none "],
+  "the newest first, by the day in Dallas each row shows and then by the time"
+);
+assert.strictEqual(listed[0].id, "boutique_1", "the list it was given stays as it was");
+assert.deepStrictEqual(newestFirst(null as any), []);
 
 // ---- The address "Copy address" copies --------------------------------------------------
 assert.strictEqual(orderShippingAddress(order({ shippingAddress: "  100 Main St, Dallas, TX 75201 " })), "100 Main St, Dallas, TX 75201");
