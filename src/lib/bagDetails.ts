@@ -27,6 +27,12 @@ function parseStructured(description: string): Record<string, string> {
   return out;
 }
 
+/** The colour a bag's own description names ("Color/Yarn: Black"), or ''. */
+export function describedColour(description: unknown): string {
+  const lines = parseStructured(String(description || ''));
+  return clean(lines['color/yarn'] || lines['colour/yarn'] || lines['color']);
+}
+
 const num = (v: unknown) => {
   const n = Number(String(v ?? '').replace(/[^\d.]/g, ''));
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -53,7 +59,7 @@ export function bagDetails(bag: any) {
   const isStructured = Object.keys(structured).length > 0;
 
   const silhouette = clean(structured['base item'] || structured['base bag'] || nameFamily || bag?.style);
-  const colourRaw = clean(bag?.color || structured['color/yarn'] || structured['colour/yarn'] || structured['color'] || rest.join(' - '));
+  const colourRaw = clean(bag?.color || describedColour(description) || rest.join(' - '));
   const additions = clean(structured['additions'])
     .split(/\s*,\s*/)
     .filter((a) => a && !INTERNAL_VALUES.test(a));

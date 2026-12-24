@@ -2,7 +2,7 @@
  * What "Edit bag" and "Edit material" open with, and what they save: only the boxes that were changed. A bag may be
  * sold while its window is open, and an older count must not go back over the new one.
  */
-import { formatMeasurements } from './bagDetails';
+import { describedColour, formatMeasurements } from './bagDetails';
 import { bagHandle, bagShape } from './bagShape';
 import { isItemPublished } from './publishedFilter';
 import { isDonatedReadyMadePiece, readyCount, saleFields } from './readyMadeStock';
@@ -37,7 +37,8 @@ export function bagForm(bag: any): BagForm {
     // What was saved for this bag, or else what its own name says. Never a guess.
     baseModel: bagShape(bag),
     handleStyle: bagHandle(bag),
-    colorway: bag.colorway || bag.color || '',
+    // The same colour as on the bag's page: what was saved for this bag, or else what its description says.
+    colorway: bag.colorway || bag.color || describedColour(bag.notes || bag.description),
     photoUrl: bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || bag.galleryImages?.[0] || '',
     notes: bag.notes || bag.description || '',
     isDraft: !isItemPublished(bag),
