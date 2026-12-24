@@ -114,8 +114,8 @@ export function photosFromCatalog(bags: any[]): PreviewPhoto[] {
     const url = String(b?.photoUrl || b?.imageUrl || (Array.isArray(b?.photos) ? b.photos[0] : '') || '');
     if (!/^https?:\/\//.test(url)) continue;
     const colour =
-      desc.match(/Colou?r\/Yarn:\s*([^\n/]+)/i)?.[1] ||
       String(b?.color || '') ||
+      desc.match(/Colou?r\/Yarn:\s*([^\n/]+)/i)?.[1] ||
       name.split(/\s[-–—]\s/).slice(1).join(' ');
     const additions = desc.match(/Additions:\s*([^\n]+)/i)?.[1] || '';
     out.push({

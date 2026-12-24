@@ -38,6 +38,12 @@ assert.deepEqual(editBag({ notes: "With a zipper" }), { notes: "With a zipper", 
 assert.deepEqual(editBag({ photoUrl: "https://example.com/new.jpg" }), { photoUrl: "https://example.com/new.jpg", imageUrl: "https://example.com/new.jpg" });
 assert.deepEqual(editBag({ colorway: "Navy" }), { colorway: "Navy", color: "Navy" });
 assert.deepEqual(editBag({ colorway: "" }, { ...bag, color: "Navy" }), { colorway: "", color: "" }, "a colour that was taken out stays out");
+// A bag made with "Add a bag" has its colour in its description only. The window shows it, as the bag's page does.
+const described = { id: "x", name: "Chelsea Double - Greenish-Blue", color: "", description: "Base Item: Chelsea Double\nColor/Yarn: Greenish-Blue\nAdditions: Gunmetal Hardware" };
+assert.equal(bagForm(described).colorway, "Greenish-Blue", "a colour that only the description names is shown");
+assert.equal(bagForm({ ...described, color: "Lime Green" }).colorway, "Lime Green", "a colour that was saved for the bag goes first");
+assert.deepEqual(editBag({}, described), {}, "and showing it saves nothing");
+assert.deepEqual(editBag({ colorway: "Lime Green" }, described), { colorway: "Lime Green", color: "Lime Green" });
 assert.deepEqual(editBag({ baseModel: "Ella B" }), { baseModel: "Ella B" });
 for (const [name, kept, shape] of [["Ella B - Floral", {}, "Ella B"], ["Chelsea Double - Black", { baseModel: "Chelsea" }, "Chelsea Double"]] as const) {
   assert.deepEqual(editBag({ name: "Evening bag" }, { id: "x", name, ...kept }), { name: "Evening bag", baseModel: shape }, "a shape that only the old name told is kept");

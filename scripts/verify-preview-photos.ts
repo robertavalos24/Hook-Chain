@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { buildPhotoLibrary, featuresIn, pickPreviewPhoto, type PreviewPhoto } from '../src/lib/previewPhotos';
+import { bagChanges, bagForm } from '../src/lib/bagEdit';
+import { buildPhotoLibrary, featuresIn, photosFromCatalog, pickPreviewPhoto, type PreviewPhoto } from '../src/lib/previewPhotos';
 
 const lib: PreviewPhoto[] = buildPhotoLibrary([], [
   { url: 'https://x/beige-plain.jpg', model: 'sam', colour: 'beige', features: [] },
@@ -30,5 +31,21 @@ assert.equal(pick('purple', TOP), 'purple-top.jpg');
 assert.equal(pick('beige', ''), 'beige-plain.jpg');
 assert.notEqual(pick('black', TOP), 'black-fringe.jpg');
 assert.equal(pick('black', 'Fringe'), 'black-fringe.jpg');
+
+// A shop bag's photo counts as the colour saved for the bag, or else the one in its description, or else in its name.
+const shopBag = {
+  name: 'Chelsea Double - Greenish-Blue', color: '', photoUrl: 'https://x/lime.jpg',
+  description: 'Base Item: Chelsea Double\nColor/Yarn: Greenish-Blue\nAdditions: Gunmetal Hardware'
+};
+const colourOf = (bag: any) => photosFromCatalog([bag])[0].colour;
+assert.equal(colourOf(shopBag), 'greenish-blue');
+assert.equal(colourOf({ ...shopBag, name: 'Chelsea Double - Teal' }), 'greenish-blue');
+assert.equal(colourOf({ ...shopBag, name: 'Chelsea Double - Teal', description: 'Soft yarn' }), 'teal');
+
+// So a colour that is corrected under "Edit bag" is corrected here too: nobody who picks Greenish-Blue is shown the lime bag as one.
+const corrected = { ...shopBag, ...bagChanges(shopBag, { ...bagForm(shopBag), name: 'Chelsea Double - Lime Green', colorway: 'Lime Green' }) };
+assert.equal(colourOf(corrected), 'lime green');
+const forGreenishBlue = pickPreviewPhoto(photosFromCatalog([corrected]), { model: 'chelsea', variant: 'double', colour: 'Greenish-Blue', features: [] });
+assert.equal(forGreenishBlue!.colourMatches, false, 'it may still show the shape, but says that the colour is another one');
 
 console.log('preview photo checks passed');
