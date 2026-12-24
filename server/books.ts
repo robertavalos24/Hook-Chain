@@ -103,15 +103,13 @@ export function bookEntries({ bookkeeping, expenses, donations }: Books): any[] 
   return [...listed.values()].sort((a, b) => when(b) - when(a));
 }
 
-/** Older entries don't always say they are a donation, but who or what they name does. */
+/** An entry is what the studio put it down as. Older ones don't always say they are a donation, but who or what they name does. */
 function readsLikeDonation(entry: any): boolean {
-  const who = String(entry.eventName || entry.vendor || "").toLowerCase();
-  const what = String(entry.description || entry.itemName || entry.notes || "").toLowerCase();
-  return (
-    [entry.category, entry.type, who, what].some((said) => /donation/i.test(String(said || ""))) ||
-    ["resource center", "bingo"].some((name) => who.includes(name)) ||
-    what.includes("two sam clutches")
-  );
+  if (/donation/i.test(`${entry.category} ${entry.type}`)) return true;
+  if (entry.kindChosen) return false;
+  const who = String(entry.eventName || entry.vendor || "");
+  const what = String(entry.description || entry.itemName || entry.notes || "");
+  return /donation|resource center|bingo/i.test(who) || /donation|two sam clutches/i.test(what);
 }
 
 function fromBookkeeping(entry: any) {

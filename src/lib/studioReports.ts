@@ -1,15 +1,13 @@
 import { dallasDay, placedTime } from './dallasDay';
 import { customerLabel, customerRealName } from './customerName';
 import { normalizeOrderPayments, paymentMethodInWords, paymentPurpose } from './orderPayments';
+import { isDonatedBag } from './orderStatus';
 import { bagNameFrom, cleanBagName, leatherShare, matchesMaterial, materialPart, orderLines, orderMaterial, ownBagName, type MaterialFilter, type OrderMaterial, type SaleMaterial } from './saleMaterial';
 import { readyMadePayLink, soldInPerson, unnamedBag, unpaidPayLink } from './salePlace';
 
 /** Pure helpers behind the studio's sales report and customer list. */
 
 export type SaleChannel = 'Custom orders' | 'Ready-made online' | 'In person';
-
-export const isDonationOrder = (o: any) =>
-  o?.isDonation === true || /donat/i.test(String(o?.status || '')) || /donat/i.test(String(o?.source || ''));
 
 export function orderChannel(o: any): SaleChannel {
   if (soldInPerson(o)) return 'In person';
@@ -84,7 +82,7 @@ export interface MonthReport {
  */
 export function buildMonthReport(orders: any[], key: string, only: MaterialFilter = 'all'): MonthReport {
   // A pay link is a sale once it's paid.
-  const everything = orders.filter((o) => !isDonationOrder(o) && !unpaidPayLink(o));
+  const everything = orders.filter((o) => !isDonatedBag(o) && !unpaidPayLink(o));
   const live = everything.filter((o) => matchesMaterial(orderMaterial(o), only));
   const totalOf = (o: any) => materialPart(normalizeOrderPayments(o).total, leatherShare(o), only);
   const firstOrderByCustomer = new Map<string, number>();
@@ -204,7 +202,7 @@ export interface CustomerSummary {
 export function buildCustomers(orders: any[]): CustomerSummary[] {
   const map = new Map<string, CustomerSummary & { _first: number; _last: number }>();
   for (const o of orders) {
-    if (isDonationOrder(o)) continue;
+    if (isDonatedBag(o)) continue;
     const k = customerKey(o);
     if (!k) continue;
     const t = placedTime(o);

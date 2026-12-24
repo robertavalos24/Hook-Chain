@@ -1,6 +1,7 @@
 /** What the books say about an order: where it was sold, to whom, and what its materials cost. Pure rules. */
 import { customerLabel, customerRealName } from './customerName';
 import { dollars } from './money';
+import { normalizeOrderPayments } from './orderPayments';
 import { isOrderFinished } from './orderStatus';
 import { boardBagName } from './productionBoard';
 import { CUSTOM_DEPOSIT } from './registerSale';
@@ -53,6 +54,12 @@ export function saleInBooks(order: any): SaleInBooks {
 /** A finished order can go back to Orders. One that is still being made is there already, and a bag that was taken home is gone. */
 export function canWorkOnAgain(order: any): boolean {
   return isOrderFinished(order?.status) && !tookItHome(order);
+}
+
+/** What a donated bag was worth: what was noted for it, else the order's own price. One that says neither counts as $80, as it always has. */
+export function donationValue(order: any): number {
+  const [, noted = ''] = String(order?.notes || '').match(/fmv:\s*\$?([\d,.]+)/i) || [];
+  return Number(order?.retailValue) || parseFloat(noted.replace(/,/g, '')) || normalizeOrderPayments(order).total || 80;
 }
 
 export type EntryKind = 'Donation' | 'Market fee' | 'Market sale' | 'Studio sale' | 'Sale' | 'Bag cost' | 'Expense' | 'Entry';

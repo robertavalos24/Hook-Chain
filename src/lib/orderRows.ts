@@ -123,16 +123,10 @@ export function statusMatchesFilter(status: unknown, filter: string): boolean {
 /** The row's one button: it either saves the next status or opens the tracking box. */
 export type RowStep = { kind: 'status'; label: string; status: string } | { kind: 'ship'; label: string } | null;
 
-interface RowOptions {
-  /** The Orders page has its own, wider test for a donated bag (it also reads the notes). */
-  donation?: boolean;
-}
-
-const isDonation = (order: any, opts: RowOptions) => opts.donation ?? !isOnBoard(order);
 const isBeingMadeToShip = (order: any) => (boardColumnFor(order) === 'in_production' || isAlreadyMade(order)) && orderDelivery(order) !== 'pickup';
 
-export function orderRowNextStep(order: any, opts: RowOptions = {}): RowStep {
-  if (isDonation(order, opts)) return null;
+export function orderRowNextStep(order: any): RowStep {
+  if (!isOnBoard(order)) return null;
   const step = boardNextStep(order);
   if (!step) return null;
   // Shipping a bag means adding its tracking number: saving it marks the order shipped and emails the customer.
@@ -227,12 +221,12 @@ export function orderShippingAddress(order: any): string {
 }
 
 /** Everything an order's "..." menu offers, most likely first, Delete last. */
-export function orderMenuEntries(order: any, opts: RowOptions & { trackingOpen?: boolean } = {}): OrderMenuEntry[] {
+export function orderMenuEntries(order: any, opts: { trackingOpen?: boolean } = {}): OrderMenuEntry[] {
   const entries: OrderMenuEntry[] = [];
   const add = (action: OrderMenuAction, label: string, group: OrderMenuEntry['group'], href?: string) =>
     entries.push(href ? { action, label, group, href } : { action, label, group });
 
-  if (isDonation(order, opts)) {
+  if (!isOnBoard(order)) {
     add('edit', 'Edit order', 'order');
     add('details', 'Order details', 'order');
     add('invoice', 'Print invoice', 'order');

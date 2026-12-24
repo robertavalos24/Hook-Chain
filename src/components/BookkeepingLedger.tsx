@@ -31,10 +31,11 @@ import {
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
+import { isDonatedBag } from '../lib/orderStatus';
 import { dallasToday, dayOf } from '../lib/dallasDay';
 import { dollars, shortDollars } from '../lib/money';
 import { MATERIAL_LABEL, bagCount, leatherShare, matchesMaterial, materialPart, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
-import { bagsInCost, canWorkOnAgain, countsMaterials, type EntryKind, entryKind, itemInBooks, materialsCost, saleInBooks } from '../lib/orderBooks';
+import { bagsInCost, canWorkOnAgain, countsMaterials, donationValue, type EntryKind, entryKind, itemInBooks, materialsCost, saleInBooks } from '../lib/orderBooks';
 import MaterialSwitch from './MaterialSwitch';
 import MoreMenu from './MoreMenu';
 import { readReply, whyNotSaved } from '../lib/studioSave';
@@ -278,21 +279,10 @@ export function BookkeepingLedger({
       const type = String(b.type || '').toLowerCase();
 
       let normalizedCategory: 'donation' | 'expense' | 'cogs' | 'sale' | 'market' = 'expense';
-      const eventLower = String(b.eventName || b.vendor || '').toLowerCase();
       const descLower = String(b.description || b.itemName || b.notes || '').toLowerCase();
-      const notesLower = String(b.notes || '').toLowerCase();
-      const isDonation =
-        cat.includes('donation') ||
-        type.includes('donation') ||
-        eventLower.includes('donation') ||
-        eventLower.includes('resource center') ||
-        eventLower.includes('gay bingo') ||
-        eventLower.includes('bingo') ||
-        descLower.includes('donation') ||
-        descLower.includes('two sam clutches') ||
-        notesLower.includes('donation');
 
-      if (isDonation) {
+      // The server tells the older donations by their words. Anything else is what the studio put it down as.
+      if (cat.includes('donation') || type.includes('donation')) {
         normalizedCategory = 'donation';
       } else if (cat.includes('market') || type.includes('market')) {
         normalizedCategory = 'market';
@@ -366,27 +356,12 @@ export function BookkeepingLedger({
         }
       }
 
-      const notesLower = String(order.notes || '').toLowerCase();
-      const customerLower = String(order.customerName || '').toLowerCase();
-      const statusLower = String(order.status || '').toLowerCase();
-      const typeLower = String(order.orderType || order.tenderType || '').toLowerCase();
-      const isDonationOrder =
-        statusLower.includes('donat') ||
-        typeLower.includes('donation') ||
-        notesLower.includes('tender: donation') ||
-        notesLower.includes('[tax write-off donation]') ||
-        notesLower.includes('charitable bag donation') ||
-        notesLower.includes('donation') ||
-        customerLower.includes('(donation)') ||
-        order.customerContact === 'Donation';
-
+      const isDonationOrder = isDonatedBag(order);
       const sale = isDonationOrder ? null : saleInBooks(order);
 
-      const fmvMatch = notesLower.match(/fmv:\s*\$?([0-9.]+)/i);
-      const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
       const normPayment = normalizeOrderPayments(order);
       const rawPrice = isDonationOrder
-        ? (Number(order.retailValue) || parsedFmv || normPayment.total || 80)
+        ? donationValue(order)
         : (normPayment.total ||
            Number(order.customPrice) ||
            Number(order.totalAmount) ||

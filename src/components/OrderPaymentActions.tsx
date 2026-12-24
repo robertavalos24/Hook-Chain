@@ -397,13 +397,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   hideActionButtons = false,
   hideTrackingControls = false,
 }) => {
-  const isDonation =
-    String(order?.status || '').toLowerCase().includes('donat') ||
-    String(order?.orderType || order?.tenderType || '').toUpperCase() === 'DONATION';
-
-  if (isDonation) {
-    return null;
-  }
+  if (isDonatedBag(order)) return null;
 
   const {
     total,

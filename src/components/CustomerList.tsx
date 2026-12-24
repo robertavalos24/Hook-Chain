@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Mail, MessageSquare, Search, Users } from 'lucide-react';
-import { buildCustomers, customerKey, downloadCsv, isDonationOrder, toCsv } from '../lib/studioReports';
+import { isDonatedBag } from '../lib/orderStatus';
+import { buildCustomers, customerKey, downloadCsv, toCsv } from '../lib/studioReports';
 import EmailCustomerModal from './EmailCustomerModal';
 
 const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -19,7 +20,7 @@ export default function CustomerList({ orders, onShowOrders }: { orders: any[]; 
   // The orders counted for that customer, newest first.
   const ordersFor = (key: string) =>
     orders
-      .filter((o) => !isDonationOrder(o) && customerKey(o) === key)
+      .filter((o) => !isDonatedBag(o) && customerKey(o) === key)
       .sort((a, b) => String(b?.createdAt || '').localeCompare(String(a?.createdAt || '')));
 
   const shown = useMemo(() => {

@@ -8,6 +8,7 @@
 import { customerLabel } from "./customerName";
 import { isHeldOwing } from "./heldBags";
 import { normalizeOrderPayments } from "./orderPayments";
+import { isDonatedBag } from "./orderStatus";
 import { readyMadePayLink } from "./salePlace";
 
 export const COMMISSION_TURNAROUND_BUSINESS_DAYS = 7;
@@ -123,7 +124,7 @@ export function buildDueOrders(orders: any[], today: Date = new Date()): DueOrde
   const list: DueOrder[] = [];
   for (const order of orders || []) {
     // A held bag has no date to leave by until the rest is paid.
-    if (!order || order.isDonation || !isOpenOrder(order) || isHeldOwing(order)) continue;
+    if (!order || isDonatedBag(order) || !isOpenOrder(order) || isHeldOwing(order)) continue;
     const readyMade = isReadyMadeOrder(order);
     const setDue = orderSetDueDate(order);
     const placed = orderPlacedDate(order);
@@ -156,7 +157,7 @@ export function buildDueOrders(orders: any[], today: Date = new Date()): DueOrde
 
 export function buildOwedOrders(orders: any[]): OwedOrder[] {
   return (orders || [])
-    .filter((o) => o && !o.isDonation)
+    .filter((o) => o && !isDonatedBag(o))
     .map((o) => ({ order: o, id: orderId(o), customerName: customerLabel(o), balanceDue: normalizeOrderPayments(o).balanceDue }))
     .filter((o) => o.balanceDue > 0.009)
     .sort((a, b) => b.balanceDue - a.balanceDue);

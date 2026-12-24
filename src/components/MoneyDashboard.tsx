@@ -25,6 +25,7 @@ import {
   roundCurrency,
   OrderPaymentEntry,
 } from '../lib/orderPayments';
+import { isDonatedBag } from '../lib/orderStatus';
 import { customerLabel } from '../lib/customerName';
 import { dallasDay, dayAfter, dayInWords, momentOf } from '../lib/dallasDay';
 import { dollars } from '../lib/money';
@@ -63,23 +64,6 @@ export interface MoneyDashboardMetrics {
   paymentsInRange: FlattenedOrderPayment[];
 }
 
-function isDonationOrder(order: any): boolean {
-  if (!order) return false;
-  const s = String(order.status || '').toLowerCase();
-  const type = String(order.orderType || order.tenderType || '').toUpperCase();
-  const notes = String(order.notes || '').toLowerCase();
-  const cust = String(order.customerName || '').toLowerCase();
-  return (
-    s.includes('donat') ||
-    type === 'DONATION' ||
-    notes.includes('tender: donation') ||
-    notes.includes('[tax write-off donation]') ||
-    notes.includes('charitable bag donation') ||
-    cust.includes('(donation)') ||
-    order.customerContact === 'Donation'
-  );
-}
-
 /** What stands under a day's bar: "Tue, 12/22" or "Dec 22". */
 const barLabel = (day: string, parts: Intl.DateTimeFormatOptions): string =>
   new Date(momentOf(day)).toLocaleDateString('en-US', { ...parts, timeZone: 'UTC' });
@@ -111,7 +95,7 @@ export function computeMoneyDashboardMetrics(
   const allPayments: FlattenedOrderPayment[] = [];
 
   (orders || []).forEach((order) => {
-    if (!order || isDonationOrder(order)) return;
+    if (!order || isDonatedBag(order)) return;
     totalOrdersCount += 1;
 
     const norm = normalizeOrderPayments(order);
@@ -231,7 +215,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
   const owedRows = useMemo(
     () =>
       (orders || [])
-        .filter((o) => o && !isDonationOrder(o) && normalizeOrderPayments(o).balanceDue > 0.009)
+        .filter((o) => o && !isDonatedBag(o) && normalizeOrderPayments(o).balanceDue > 0.009)
         .sort((a, b) => {
           const tA = new Date(a.createdAt || a.date || 0).getTime() || 0;
           const tB = new Date(b.createdAt || b.date || 0).getTime() || 0;
