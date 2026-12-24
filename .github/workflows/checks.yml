@@ -113,6 +113,8 @@ jobs:
 
       - name: Backups (everything the shop keeps, or none)
         run: npm run test:backups
+      - name: The site's own copies of the photos, for when Cloudinary doesn't send them
+        run: npm run test:photo-copies
 
       - name: Shipping label helpers
         run: npm run test:shipping-label

@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { showOwnCopies } from './lib/photoCopies';
 import { PENDING_SALE_KEY, readPendingSale, squareReturnDestination } from './lib/registerSale';
 
 // Ensure standard React instances are available globally for atelier auxiliary modules and staging bar
@@ -100,6 +101,8 @@ function goToRegisterAfterSquare(): boolean {
   } catch (_) {}
   return false;
 }
+
+showOwnCopies(window);
 
 if (goToRegisterAfterSquare()) {
   // On the way to the register. Should the page somehow stay, show the site instead of a blank screen.

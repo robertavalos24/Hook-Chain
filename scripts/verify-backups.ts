@@ -29,7 +29,7 @@ const RECORDS = {
   Donations: { e8: { amount: 80 } },
   settings: { general: { depositPercent: 40 } }
 };
-/** A shop with these records, and what isn't for a backup: who is signed in, what was emailed, a password. */
+/** A shop with these records, and what isn't for a backup: who is signed in, what was emailed, a password, the copies of photos. */
 const shop = (more: Record<string, any> = {}) => {
   now = START;
   const kept = Object.entries(RECORDS).flatMap(([list, records]) => Object.entries(records).map(([id, record]) => [`${list}/${id}`, record]));
@@ -37,6 +37,7 @@ const shop = (more: Record<string, any> = {}) => {
     ...Object.fromEntries(kept),
     "settings/general": { depositPercent: 40, adminPin: "made-up" },
     "admin_sessions/s1": { token: "made-up" }, "email_payment_locks/p1": { at: 1 }, "email_rate_limits/a": { sent: 1 },
+    "photoCopies/v1%2Fnavy.jpg": { type: "image/webp", copiedAt: "2026-12-23T10:00:00.000Z" },
     ...more
   });
 };

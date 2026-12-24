@@ -58,6 +58,7 @@
     "test:honest-saves": "tsx scripts/verify-honest-saves.ts",
     "test:style-editor": "tsx scripts/verify-style-editor.ts",
     "test:backups": "tsx scripts/verify-backups.ts",
+    "test:photo-copies": "tsx scripts/verify-photo-copies.ts",
     "test:settings-form": "tsx scripts/verify-settings-form.ts",
     "test:custom-prices": "tsx scripts/verify-custom-prices.ts",
     "test:price-list": "tsx scripts/verify-price-list.ts",
