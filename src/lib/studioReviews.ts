@@ -9,6 +9,8 @@ export interface NormalizedStudioReview {
   rating: number;
   text: string;
   photoUrl: string;
+  /** "leather" or "mixed" on a review of a leather sale; empty on every other one. */
+  material: string;
   approved: boolean;
   createdAt: string;
   updatedAt: string;
@@ -72,6 +74,7 @@ export function normalizeStudioReview(raw: unknown): NormalizedStudioReview | nu
     rating,
     text: asPlainText(record.text || record.comment).trim(),
     photoUrl: asPlainText(record.photoUrl).trim(),
+    material: asPlainText(record.material),
     approved: record.approved !== false,
     createdAt: asTimestampText(record.createdAt),
     updatedAt: asTimestampText(record.updatedAt),

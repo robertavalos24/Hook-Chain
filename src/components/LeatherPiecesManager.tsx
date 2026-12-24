@@ -3,6 +3,7 @@ import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Sparkles, X } from 'lucide-reac
 import { NOT_SAVED, readReply, whyNotSaved } from '../lib/studioSave';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { HoldDepositForm, HoldDepositLine, mayEndHold } from './HoldDepositBox';
+import LeatherReviewAsk from './LeatherReviewAsk';
 import { shrinkPhoto } from '../lib/shrinkPhoto';
 import { PREORDER_DEPOSIT_PERCENT, formatReadyDate, takesPreorders } from '../lib/preorders';
 import {
@@ -70,11 +71,14 @@ function makingLine(p: LeatherPiece): string {
 /** Add, price and edit the leather bags shown on hookandchain.co/leather. */
 export default function LeatherPiecesManager({
   showToast,
-  focusId
+  focusId,
+  onOrderUpdated
 }: {
   showToast?: (msg: string, type?: 'success' | 'error') => void;
   /** The bag picked in the studio search: scrolled to and outlined. */
   focusId?: string | null;
+  /** Called with the saved order after its buyer is asked for a review. */
+  onOrderUpdated?: (order: any) => void;
 }) {
   const [list, setList] = useState<LeatherPiece[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -499,6 +503,16 @@ export default function LeatherPiecesManager({
                     Ask for a deposit
                   </button>
                 </div>
+              )}
+              {p.status === 'sold-out' && (
+                <LeatherReviewAsk
+                  piece={p}
+                  onSent={async (order) => {
+                    if (order) onOrderUpdated?.(order);
+                    await load();
+                  }}
+                  showToast={showToast}
+                />
               )}
               {holdingId === p.id && (
                 <HoldDepositForm

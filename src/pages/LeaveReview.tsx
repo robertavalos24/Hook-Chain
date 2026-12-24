@@ -5,7 +5,7 @@ import { StudioHeader } from '../components/StudioHeader';
 import { StudioFooter } from '../components/StudioFooter';
 import { shrinkPhoto } from '../lib/shrinkPhoto';
 
-type Eligibility = { eligible: boolean; alreadyReviewed: boolean; bagName: string; firstName: string };
+type Eligibility = { eligible: boolean; alreadyReviewed: boolean; bagName: string; firstName: string; leather?: boolean };
 /** "away": the order can't be looked up right now, which says nothing about the order. */
 type Phase = 'loading' | 'form' | 'sent' | 'done-before' | 'not-yet' | 'missing' | 'away';
 
@@ -14,6 +14,7 @@ export default function LeaveReview() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [tries, setTries] = useState(0);
   const [bagName, setBagName] = useState('');
+  const [leather, setLeather] = useState(false);
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
   const [firstName, setFirstName] = useState('');
@@ -70,6 +71,7 @@ export default function LeaveReview() {
         const e = body as Eligibility;
         setBagName(e.bagName || '');
         setFirstName(e.firstName || '');
+        setLeather(e.leather === true);
         setPhase(e.alreadyReviewed ? 'done-before' : e.eligible ? 'form' : 'not-yet');
       })
       .catch(() => active && setPhase('away'));
@@ -234,7 +236,7 @@ export default function LeaveReview() {
               {phase === 'away' ? (
                 <button type="button" onClick={() => setTries((n) => n + 1)} className="mx-btn mx-btn--ink">Try again</button>
               ) : (
-                <Link to="/boutique" className="mx-btn mx-btn--ink">See the shop</Link>
+                <Link to={leather ? '/leather' : '/boutique'} className="mx-btn mx-btn--ink">{leather ? 'See the leather bags' : 'See the shop'}</Link>
               )}
               {phase === 'missing' && <Link to="/contact" className="mx-btn">Contact us</Link>}
             </div>

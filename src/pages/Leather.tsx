@@ -3,10 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import LeatherCheckout from '../components/shop/LeatherCheckout';
+import ProductReviews from '../components/shop/ProductReviews';
 import PreorderWaitlistForm from '../components/shop/PreorderWaitlistForm';
 import { PAGE_META } from '../lib/pageMeta';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 import { PREORDER_DEPOSIT_PERCENT, formatReadyDate } from '../lib/preorders';
+import type { ProductReviewItem } from '../lib/shopBag';
 import { useScrollCover } from '../lib/useScrollCover';
 import { LEATHER_STATUS_LABEL, formatLeatherPrice, retouchedPhoto, type LeatherPiece } from '../lib/leatherPieces';
 
@@ -60,6 +62,22 @@ function useLeatherPieces() {
     };
   }, []);
   return [pieces, setPieces] as const;
+}
+
+/** Approved reviews from people who bought a leather bag. None show when they can't be read. */
+function useLeatherReviews() {
+  const [reviews, setReviews] = useState<ProductReviewItem[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/public/reviews?material=leather')
+      .then((r) => (r.ok ? r.json() : { reviews: [] }))
+      .then((j) => live && setReviews(Array.isArray(j?.reviews) ? j.reviews : []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return reviews;
 }
 
 /** Under a bag that can be made to order: when it would be ready, and a button to preorder or wait for a place. */
@@ -308,6 +326,7 @@ function SignupForm({ hasPieces = false }: { hasPieces?: boolean }) {
 export default function Leather() {
   usePageMeta();
   const [pieces, setPieces] = useLeatherPieces();
+  const reviews = useLeatherReviews();
   const [buying, setBuying] = useState<PublicPiece | null>(null);
   const markSold = (id: string) => setPieces((list) => list.map((p) => (p.id === id ? { ...p, status: 'sold-out' as const } : p)));
   const hasPieces = pieces.length > 0;
@@ -413,6 +432,7 @@ export default function Leather() {
                   <PieceCard key={p.id} piece={p} places={places} onBuy={setBuying} onPreorder={setPreordering} onJoinWaitlist={(piece) => setJoining({ piece, justFilled: false })} />
                 ))}
               </div>
+              <ProductReviews reviews={reviews} namesBags />
             </section>
           </div>
         )}

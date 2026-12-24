@@ -7,9 +7,22 @@
 
 import { cleanReadyDate, takesPreorders } from './preorders';
 import type { HoldDeposit } from './heldBags';
-import { orderLines } from './saleMaterial';
+import { orderLines, type OrderMaterial } from './saleMaterial';
 
 export type LeatherStatus = 'available' | 'on-hold' | 'made-to-order' | 'sold-out';
+
+/** Who bought a sold bag, and whether they were asked for a review. */
+export interface LeatherReviewAsk {
+  customerName: string;
+  customerEmail: string;
+  /** False for a bag marked sold by hand: the studio types in who bought it. */
+  hasOrder: boolean;
+  /** False while its order isn't marked shipped, picked up or delivered. */
+  arrived: boolean;
+  state: 'not-asked' | 'asked' | 'reviewed';
+  /** Empty when they weren't asked, or were before dates were kept. */
+  askedAt: string;
+}
 
 export interface LeatherPiece {
   id: string;
@@ -32,6 +45,10 @@ export interface LeatherPiece {
   hours?: number | null;
   /** The order that bought it, once it has sold through the site or the register. */
   soldOrderId?: string;
+  /** Who bought it, when it was marked sold by hand and the studio asked them for a review. */
+  handSaleId?: string;
+  /** Asking its buyer for a review. Only the admin's list has it, on sold bags. */
+  review?: LeatherReviewAsk;
   /** The hold it is under, when a deposit was asked for. */
   holdId?: string;
   /** That hold's customer and link. Only the admin's list has it. */
@@ -267,6 +284,21 @@ export function leatherBagName(piece: Pick<LeatherPiece, 'name' | 'colour'>): st
   const name = String(piece?.name || '').replace(/^The\s+/i, '').trim() || 'Leather bag';
   const colour = String(piece?.colour || '').trim();
   return colour && !name.toLowerCase().includes(colour.toLowerCase()) ? `${name} - ${colour}` : name;
+}
+
+/** Who the studio typed in as the buyer of a bag it marked sold by hand. */
+export function readBuyerToAsk(body: any): { name: string; email: string } | { error: string } {
+  const name = text(body?.name, 80);
+  const email = text(body?.email, 200).toLowerCase();
+  if (!name) return { error: 'Add the buyer’s name.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { error: email ? 'That email address doesn’t look right. Please check it.' : 'Add the buyer’s email.' };
+  return { name, email };
+}
+
+/** Whether a review is about crochet, leather, or a sale of both. One the studio typed in only knows its bag. */
+export function reviewMaterial(review: { material?: string; bagId?: string }, leatherIds: Set<string>): OrderMaterial {
+  if (review.material === 'leather' || review.material === 'mixed') return review.material;
+  return review.bagId && leatherIds.has(String(review.bagId)) ? 'leather' : 'crochet';
 }
 
 /** A leather bag as the register shows it. Each one is a single bag; only an available one can be sold. */

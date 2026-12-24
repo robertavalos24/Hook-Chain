@@ -5,6 +5,7 @@
 import { customerLabel, customerRealName } from './customerName';
 import { isOrderFinished } from './orderStatus';
 import { CLOSED, latest, orderEmail, orderFinishedDate, orderKeys, toDate, type ReviewReminder } from './reviewReminders';
+import { orderMaterial, type OrderMaterial } from './saleMaterial';
 import { customerKey, isDonationOrder, orderBagName } from './studioReports';
 
 export type ReviewRequestStatus = 'reviewed' | 'sent' | 'not-sent' | 'skipped' | 'no-email';
@@ -13,6 +14,7 @@ export interface ReviewRequestBag {
   order: any;
   id: string;
   bagName: string;
+  material: OrderMaterial;
   email: string;
   status: ReviewRequestStatus;
   /** Null when a request was sent before dates were kept. */
@@ -43,16 +45,25 @@ function reviewEmailsSent(order: any): any[] {
   return (Array.isArray(order?.emailsSent) ? order.emailsSent : []).filter((entry: any) => entry?.kind === 'review');
 }
 
+/** What an order says about asking for a review: asked, already left, and whether the bag has reached the customer. */
+export function readReviewRequest(order: any, reviewedOrderIds: Set<string>) {
+  const emails = reviewEmailsSent(order);
+  const asked = Boolean(order.reviewRequestDispatched || order.reviewRequestDispatchedAt || emails.length);
+  const status = String(order.status || '').toLowerCase().trim();
+  return {
+    asked,
+    askedAt: asked ? latest([toDate(order.reviewRequestDispatchedAt), ...emails.map((entry) => toDate(entry.at))]) : null,
+    reviewed: orderKeys(order).some((key) => reviewedOrderIds.has(key)),
+    arrived: !CLOSED.test(status) && (isOrderFinished(status) || status === 'shipped'),
+  };
+}
+
 function bagRequest(order: any, reviewedOrderIds: Set<string>): ReviewRequestBag | null {
   const keys = orderKeys(order);
   if (!keys.length || isDonationOrder(order)) return null;
 
-  const emails = reviewEmailsSent(order);
-  const sent = Boolean(order.reviewRequestDispatched || order.reviewRequestDispatchedAt || emails.length);
-  const reviewed = keys.some((key) => reviewedOrderIds.has(key));
-  const orderStatus = String(order.status || '').toLowerCase().trim();
-  const readyToAsk = !CLOSED.test(orderStatus) && (isOrderFinished(orderStatus) || orderStatus === 'shipped');
-  if (!sent && !reviewed && !readyToAsk) return null;
+  const { asked: sent, askedAt: sentAt, reviewed, arrived } = readReviewRequest(order, reviewedOrderIds);
+  if (!sent && !reviewed && !arrived) return null;
 
   const email = orderEmail(order);
   let status: ReviewRequestStatus = 'not-sent';
@@ -66,9 +77,10 @@ function bagRequest(order: any, reviewedOrderIds: Set<string>): ReviewRequestBag
     order,
     id: String(order.id || order.orderId),
     bagName: orderBagName(order, 'bag'),
+    material: orderMaterial(order),
     email,
     status,
-    sentAt: sent ? latest([toDate(order.reviewRequestDispatchedAt), ...emails.map((entry) => toDate(entry.at))]) : null,
+    sentAt,
     finishedAt: finished?.date ?? null,
     finishedHow: finished?.how ?? 'delivered',
   };
