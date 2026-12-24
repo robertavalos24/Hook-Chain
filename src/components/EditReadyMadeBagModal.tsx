@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../utils/cloudinary';
 import React, { useState } from 'react';
 import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -87,7 +88,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
             <div className="w-20 h-20 rounded-xl overflow-hidden bg-stone-200 border border-stone-300 shrink-0 relative flex items-center justify-center">
               {formData.photoUrl ? (
                 <img
-                  src={formData.photoUrl}
+                  src={photoAtWidth(formData.photoUrl, 400)}
                   alt={formData.name || 'Bag preview'}
                   className="w-full h-full object-cover"
                   onError={(e) => {

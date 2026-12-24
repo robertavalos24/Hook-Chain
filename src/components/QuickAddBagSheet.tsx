@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../utils/cloudinary';
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, X, ImagePlus } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
@@ -163,7 +164,7 @@ export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
             <span className={label}>Photo</span>
             {preview || photoUrl ? (
               <div className="flex items-center gap-4">
-                <img src={preview || photoUrl} alt="" className="w-24 h-28 object-cover rounded-md border border-stone-200" />
+                <img src={preview || photoAtWidth(photoUrl, 400)} alt="" className="w-24 h-28 object-cover rounded-md border border-stone-200" />
                 <div className="space-y-2 text-[13px] text-[#4A4037]">
                   <p>{uploading ? 'Uploading…' : 'Looks good.'}</p>
                   <button type="button" onClick={() => { setPreview(''); setPhotoUrl(''); }} className="underline underline-offset-2 cursor-pointer">Use a different photo</button>

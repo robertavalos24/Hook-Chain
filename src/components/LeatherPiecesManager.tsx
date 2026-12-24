@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../utils/cloudinary';
 import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Sparkles, X } from 'lucide-react';
 import { NOT_SAVED, readReply, whyNotSaved } from '../lib/studioSave';
@@ -353,7 +354,7 @@ export default function LeatherPiecesManager({
               <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
                 {draft.photos.map((url, i) => (
                   <li key={url} className="rounded-lg border border-stone-200 bg-white overflow-hidden">
-                    <img src={url} alt="" className="w-full aspect-[4/5] object-contain bg-white" />
+                    <img src={photoAtWidth(url, 800)} alt="" className="w-full aspect-[4/5] object-contain bg-white" />
                     <div className="p-2 flex flex-wrap gap-1.5">
                       {!hasWhiteBackground(url) && (
                         <button type="button" onClick={() => makeWhite(url)} disabled={preparing !== null} className="min-h-[36px] px-2 rounded-md bg-stone-100 text-[12px] text-stone-800 inline-flex items-center gap-1 hover:bg-stone-200 disabled:opacity-50">
@@ -446,7 +447,7 @@ export default function LeatherPiecesManager({
               data-testid="leather-row"
             >
               <div className="w-16 h-20 rounded-md bg-stone-100 overflow-hidden shrink-0">
-                {p.photos?.[0] && <img src={p.photos[0]} alt="" className="w-full h-full object-contain bg-white" />}
+                {p.photos?.[0] && <img src={photoAtWidth(p.photos[0], 400)} alt="" className="w-full h-full object-contain bg-white" />}
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-[15px] font-medium text-stone-900 sm:truncate">{p.name}</p>

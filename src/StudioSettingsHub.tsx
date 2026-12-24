@@ -17,7 +17,7 @@ import { STARTER_ORDER_STEPS } from "./lib/starterOrderSteps";
 import { NOT_SAVED, changedBoxes, createChangeQueue, readReply, sendSave, whyNotSaved, whyNotSent, type SaveReply } from "./lib/studioSave";
 import { useNewId } from "./lib/useNewId";
 import { BUILDER_SHAPES, firstShape } from "./ReadyMadeBuilderModal";
-import { optimizeCloudinaryUrl } from "./utils/cloudinary";
+import { optimizeCloudinaryUrl, photoAtWidth } from "./utils/cloudinary";
 
 /**
  * What the home page shows when the first photo's caption or badge is left blank. Customers read
@@ -1216,7 +1216,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                         <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-stone-100 border border-stone-200/80 shadow-inner group">
                           <img
                             key={hero.imageUrl}
-                            src={hero.imageUrl}
+                            src={photoAtWidth(hero.imageUrl, 800)}
                             alt={hero.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                             onError={(e) => {
@@ -1371,7 +1371,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                             >
                               <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-stone-200 bg-stone-100">
                                 <img
-                                  src={choice.imageUrl}
+                                  src={photoAtWidth(choice.imageUrl, 400)}
                                   alt={choice.name}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                   onError={(e) => { (e.currentTarget as HTMLImageElement).src = DEFAULT_SAM_CLUTCH_IMAGE; }}
@@ -1469,7 +1469,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                         <div className="w-28 h-36 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 shrink-0 relative shadow-inner">
                           <img
                             key={story.makerPhotoUrl}
-                            src={story.makerPhotoUrl || ABOUT_PAGE_PHOTO}
+                            src={photoAtWidth(story.makerPhotoUrl || ABOUT_PAGE_PHOTO, 800)}
                             alt="Preview of the maker photo"
                             className="w-full h-full object-cover"
                             onError={(e) => {
@@ -2021,7 +2021,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                                       <div className="flex items-center gap-3 flex-1 min-w-0">
                                         {opt.imageUrl ? (
                                           <img
-                                            src={opt.imageUrl}
+                                            src={photoAtWidth(opt.imageUrl, 400)}
                                             alt={opt.name}
                                             referrerPolicy="no-referrer"
                                             className="w-10 h-10 rounded-lg object-cover border border-stone-200 shrink-0"

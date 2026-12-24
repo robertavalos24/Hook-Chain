@@ -1,3 +1,4 @@
+import { photoAtWidth } from './utils/cloudinary';
 import * as React from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { X, Plus, Image as ImageIcon, Upload, Layers, ChevronDown, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -598,7 +599,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             <div className="border border-stone-200 rounded-xl overflow-hidden bg-stone-50 shadow-sm">
               <div className="aspect-square bg-stone-200 relative">
                 {previewPhoto && !previewBroken ? (
-                  <img src={previewPhoto} alt="The bag's main photo" onError={() => setPreviewBroken(true)} className="w-full h-full object-cover" />
+                  <img src={photoAtWidth(previewPhoto, 800)} alt="The bag's main photo" onError={() => setPreviewBroken(true)} className="w-full h-full object-cover" />
                 ) : (
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-stone-500 p-6 text-center">
                     <ImageIcon size={32} className="mb-2 opacity-50" />

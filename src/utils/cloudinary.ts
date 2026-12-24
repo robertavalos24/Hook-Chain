@@ -186,6 +186,20 @@ export function getResponsiveImageProps(
   };
 }
 
+/**
+ * One photo at the size it is shown, for places without a list of sizes (studio lists, thumbnails,
+ * emails, link previews). Without this the browser downloads the camera original, often 4 to 6 MB.
+ * The three widths match the shop's own, so the studio reuses files the shop has already made.
+ * Photos kept elsewhere, previews not uploaded yet and white-background photos (already sized, and
+ * charged for each time they are made again) come back as they are.
+ */
+export function photoAtWidth(url: string | null | undefined, width: 400 | 800 | 1200): string {
+  const clean = normalizePublicImageUrl(url);
+  if (!clean.includes('res.cloudinary.com') || !clean.includes('/image/upload/')) return clean;
+  if (clean.includes('e_background_removal')) return clean;
+  return getResponsiveImageProps(clean, { width }).src;
+}
+
 /** The photo a bag's page opens on: its main photo, unless that is already somewhere in the list. */
 export function bagPageLeadPhoto(photos: string[], mainPhoto?: string): string {
   const main = normalizePublicImageUrl(mainPhoto);

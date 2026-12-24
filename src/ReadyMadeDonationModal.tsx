@@ -1,3 +1,4 @@
+import { photoAtWidth } from './utils/cloudinary';
 import React, { useState } from 'react';
 import { X, Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-react';
 import CloseOnEscape from "./components/CloseOnEscape";
@@ -150,7 +151,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
           <div className="p-4 rounded-2xl bg-white border border-stone-200 flex items-center gap-4">
             <div className="w-16 h-16 rounded-xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
               {imageSrc ? (
-                <img src={imageSrc} alt={bag.name} className="w-full h-full object-cover" />
+                <img src={photoAtWidth(imageSrc, 400)} alt={bag.name} className="w-full h-full object-cover" />
               ) : (
                 <Gift size={22} className="text-stone-400" />
               )}

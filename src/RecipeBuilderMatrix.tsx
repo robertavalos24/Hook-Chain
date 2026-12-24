@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useState, useMemo, useEffect } from "react";
-import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl } from "./utils/cloudinary";
+import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl, photoAtWidth } from "./utils/cloudinary";
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
 import { isItemPublished } from "./lib/publishedFilter";
 import { dollars } from "./lib/money";
@@ -1896,7 +1896,7 @@ export function RecipeBuilderMatrix({
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
                   <div className="w-20 h-20 rounded-xl overflow-hidden border-2 border-stone-300 bg-white shrink-0 relative shadow-2xs">
                     <img
-                      src={editPrimaryImage || "/icon-512.png"}
+                      src={photoAtWidth(editPrimaryImage, 800) || "/icon-512.png"}
                       alt="Primary Showcase"
                       className="w-full h-full object-cover"
                       onError={(e) => {
@@ -1947,7 +1947,7 @@ export function RecipeBuilderMatrix({
                     {editGalleryImages.map((imgUrl, idx) => (
                       <div key={`gal-${idx}`} className="group relative rounded-xl overflow-hidden border border-stone-300 bg-white aspect-square shadow-2xs">
                         <img
-                          src={imgUrl}
+                          src={photoAtWidth(imgUrl, 400)}
                           alt={`Angle ${idx + 1}`}
                           className="w-full h-full object-cover"
                           onError={(e) => { (e.target as HTMLImageElement).src = "/icon-512.png"; }}
@@ -2066,7 +2066,7 @@ export function RecipeBuilderMatrix({
                             <div className="w-12 h-12 rounded-lg overflow-hidden border border-stone-300 bg-white shrink-0 relative flex items-center justify-center shadow-2xs">
                               {hasPhoto ? (
                                 <img
-                                  src={photoUrlStr}
+                                  src={photoAtWidth(photoUrlStr, 400)}
                                   alt={varKey}
                                   className="w-full h-full object-cover"
                                   onError={(e) => {

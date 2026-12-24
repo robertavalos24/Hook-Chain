@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../../utils/cloudinary';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import TermsNotice from './TermsNotice';
@@ -146,7 +147,7 @@ export default function LeatherCheckout({ bag, preorder, onClose, onSold }: { ba
               {/* What is being paid for stays as it is until the payment is settled */}
               <fieldset disabled={checkout.step !== 'idle'} className="min-w-0 space-y-6 disabled:opacity-60 transition-opacity">
                 <div className="flex gap-4 pb-5 border-b border-[#DDD3C4]">
-                  {photo && <img src={photo} alt="" className="w-20 h-[100px] object-contain bg-[#F2ECE0] shrink-0" />}
+                  {photo && <img src={photoAtWidth(photo, 400)} alt="" className="w-20 h-[100px] object-contain bg-[#F2ECE0] shrink-0" />}
                   <div className="flex-1 min-w-0">
                     <p className="mx-display text-[24px] leading-tight">{bag.name}</p>
                     <p className="mt-1 text-[14px] text-[#4A4037]">{[bag.size, bag.colour].filter(Boolean).join(', ')}</p>
