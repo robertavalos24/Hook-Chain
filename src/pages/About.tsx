@@ -6,6 +6,7 @@ import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { PAGE_META } from '../lib/pageMeta';
 import { realPhoto } from '../lib/realPhotos';
+import { photoAtWidth } from '../utils/cloudinary';
 
 interface Testimonial {
   id: string;
@@ -88,7 +89,7 @@ export const About: React.FC = () => {
     setMetaTag('name', 'ICBM', '32.8125, -96.8087');
 
     // OpenGraph Social Cards
-    const shareImage = makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
+    const shareImage = photoAtWidth(makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg', 1200);
     setMetaTag('property', 'og:type', 'website');
     setMetaTag('property', 'og:site_name', 'Hook & Chain');
     setMetaTag('property', 'og:title', PAGE_META.about.title);
@@ -220,7 +221,7 @@ export const About: React.FC = () => {
             <div className="relative p-3 sm:p-5 bg-white border border-[#1C1814]/10 rounded-3xl shadow-sm overflow-hidden">
               <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-[#FAF9F6]">
                 <img
-                  src={makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/c_fill,g_auto,w_1000,h_1250,q_auto,f_auto/v1789295753/IMG_2274_1.jpg'}
+                  src={photoAtWidth(makerPhotoUrl, 1200) || 'https://res.cloudinary.com/k8ue88kp/image/upload/c_fill,g_auto,w_1000,h_1250,q_auto,f_auto/v1789295753/IMG_2274_1.jpg'}
                   alt="Hook & Chain Maker and Artisan"
                   className="w-full h-full object-cover object-center"
                   onError={(e) => {
@@ -316,7 +317,8 @@ export const About: React.FC = () => {
                   <div className="flex items-center gap-3 pt-4 border-t border-[#1C1814]/10">
                     {t.photoUrl ? (
                       <img
-                        src={t.photoUrl}
+                        src={photoAtWidth(t.photoUrl, 400)}
+                        loading="lazy"
                         alt={t.name}
                         className="w-10 h-10 rounded-full object-cover border border-[#1C1814]/20"
                       />

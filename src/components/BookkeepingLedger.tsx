@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../utils/cloudinary';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Plus,
@@ -1899,7 +1900,7 @@ export function BookkeepingLedger({
                                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <div className="w-11 h-11 rounded-lg bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
                                     {imageSrc ? (
-                                      <img src={imageSrc} alt={bag.name} className="w-full h-full object-cover" />
+                                      <img src={photoAtWidth(imageSrc, 400)} alt={bag.name} className="w-full h-full object-cover" />
                                     ) : (
                                       <Gift size={16} className="text-amber-700" />
                                     )}

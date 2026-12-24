@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../utils/cloudinary';
 import React, { useCallback, useEffect, useState } from 'react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import LeatherReviewAsk from './LeatherReviewAsk';
@@ -58,7 +59,7 @@ export default function StudioReviewsPage({ orders, onOpenOrder, onOrderUpdated,
             {otherSold.map((piece) => (
               <li key={piece.id} className="px-6 py-4 flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={`more-sold-${piece.id}`}>
                 <div className="w-16 h-20 rounded-md bg-stone-100 overflow-hidden shrink-0">
-                  {piece.photos?.[0] && <img src={retouchedPhoto(piece.photos[0])} alt="" className="w-full h-full object-contain bg-white" />}
+                  {piece.photos?.[0] && <img src={photoAtWidth(retouchedPhoto(piece.photos[0]), 400)} alt="" className="w-full h-full object-contain bg-white" />}
                 </div>
                 <p className="flex-1 min-w-0 text-[15px] font-medium text-stone-900">{leatherBagName(piece)}</p>
                 <LeatherReviewAsk piece={piece} onSent={async (order) => {

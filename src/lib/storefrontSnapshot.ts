@@ -4,6 +4,7 @@ import { HOME_DESCRIPTION, HOME_TITLE } from "./pageMeta";
 import { bagSearchSummary } from "./bagSearchText";
 import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from "./leatherPieces";
 import { RETURN_POLICY, SHIPPING_DETAILS } from "./productSchema";
+import { photoAtWidth } from "../utils/cloudinary";
 export { HOME_DESCRIPTION, HOME_TITLE };
 
 export type SnapshotLeatherPiece = Pick<LeatherPiece, "id" | "name" | "size" | "colour" | "details" | "price" | "photos" | "status">;
@@ -121,7 +122,7 @@ const SITE = "https://hookandchain.co";
 function absoluteImage(url?: string): string {
   const clean = String(url || "").trim();
   if (!clean || clean.startsWith("data:")) return "";
-  if (/^https?:\/\//i.test(clean)) return clean;
+  if (/^https?:\/\//i.test(clean)) return photoAtWidth(clean, 1200);
   return clean.startsWith("/") ? `${SITE}${clean}` : "";
 }
 
@@ -197,7 +198,7 @@ export function renderLeatherListJsonLd(pieces: SnapshotLeatherPiece[]): string 
         "@id": `${page}#${encodeURIComponent(piece.id)}`,
         name: `${piece.name} leather bag`,
         description: piece.details || `${piece.name}, a leather bag made by hand in Dallas, Texas.`,
-        ...(piece.photos.length ? { image: piece.photos } : {}),
+        ...(piece.photos.length ? { image: piece.photos.map((photo) => photoAtWidth(photo, 1200)) } : {}),
         ...(piece.colour ? { color: piece.colour } : {}),
         ...(piece.size ? { size: piece.size } : {}),
         material: "Leather",
@@ -270,8 +271,9 @@ export function applyStorefrontHtml(
     );
   }
   if (options.image) {
-    html = replaceMeta(html, "property", "og:image", options.image);
-    html = replaceMeta(html, "name", "twitter:image", options.image);
+    const image = photoAtWidth(options.image, 1200);
+    html = replaceMeta(html, "property", "og:image", image);
+    html = replaceMeta(html, "name", "twitter:image", image);
   }
 
   if (options.productList && !options.noIndex) {

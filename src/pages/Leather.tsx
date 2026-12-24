@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../utils/cloudinary';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import StudioHeader from '../components/StudioHeader';
@@ -133,7 +134,7 @@ function PieceCard({ piece, places, onBuy, onPreorder, onJoinWaitlist }: {
       <div className="leather-plate relative aspect-[4/5] overflow-hidden">
         {photos[shown] ? (
           <img
-            src={photos[shown]}
+            src={photoAtWidth(photos[shown], 1200)}
             alt={`${piece.name}${facts ? `, ${facts}` : ''}, leather bag by Hook & Chain`}
             className={`w-full h-full object-contain ${soldOut ? 'opacity-70' : ''}`}
             loading="lazy"
@@ -159,7 +160,7 @@ function PieceCard({ piece, places, onBuy, onPreorder, onJoinWaitlist }: {
               aria-pressed={i === shown}
               className={`w-14 h-[70px] bg-[#F2ECE0] overflow-hidden border ${i === shown ? 'border-[#8E663A]' : 'border-[#8E663A]/15 hover:border-[#8E663A]/50'}`}
             >
-              <img src={url} alt="" className="w-full h-full object-contain" loading="lazy" />
+              <img src={photoAtWidth(url, 400)} alt="" className="w-full h-full object-contain" loading="lazy" />
             </button>
           ))}
         </div>

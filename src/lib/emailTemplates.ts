@@ -60,6 +60,7 @@ export function escapeEmailHtml(v: unknown): string {
 const money = (n: unknown) => `$${(Number(n) || 0).toFixed(2)}`;
 
 export { displayOrderNumber } from './orderNumber';
+import { photoAtWidth } from '../utils/cloudinary';
 import { displayOrderNumber } from './orderNumber';
 
 /** What was bought, in the words an email needs. */
@@ -142,7 +143,7 @@ const p = (html: string) => `<p style="margin:0 0 14px;font-family:${SANS};font-
 
 function layout(opts: { preheader: string; heading: string; body: string; photoUrl?: string; leather?: boolean }): string {
   const photo = opts.photoUrl
-    ? `<tr><td style="padding:0 40px"><img src="${escapeEmailHtml(opts.photoUrl)}" alt="" width="520" style="display:block;width:100%;max-width:520px;height:auto;border:0"></td></tr>`
+    ? `<tr><td style="padding:0 40px"><img src="${escapeEmailHtml(photoAtWidth(opts.photoUrl, 1200))}" alt="" width="520" style="display:block;width:100%;max-width:520px;height:auto;border:0"></td></tr>`
     : '';
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeEmailHtml(opts.heading)}</title></head>
 <body style="margin:0;padding:0;background:${C.ivory}">

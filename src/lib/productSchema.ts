@@ -1,5 +1,6 @@
 import type { ReadyMadeBag } from './firebase';
-import { normalizePublicImageUrl, stripBagNameArticle } from './publicMedia';
+import { stripBagNameArticle } from './publicMedia';
+import { photoAtWidth } from '../utils/cloudinary';
 import { bagSearchSummary } from './bagSearchText';
 import { getBagPrice, getBagSlug, getBagStock, isBagAvailable, type ProductReviewItem } from './shopBag';
 
@@ -9,7 +10,7 @@ const SITE = 'https://hookandchain.co';
 const FALLBACK_IMAGE = `${SITE}/icon-512.png`;
 
 const absoluteImage = (raw: string) => {
-  const safe = normalizePublicImageUrl(raw) || FALLBACK_IMAGE;
+  const safe = photoAtWidth(raw, 1200) || FALLBACK_IMAGE;
   return safe.startsWith('http') ? safe : `${SITE}${safe.startsWith('/') ? '' : '/'}${safe}`;
 };
 

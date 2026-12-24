@@ -1,3 +1,4 @@
+import { photoAtWidth } from '../utils/cloudinary';
 import { Archive, Gift, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { bagSummary } from '../lib/bagShape';
@@ -62,8 +63,10 @@ export default function ReadyMadeBagCard({
         <div className="relative aspect-square rounded-xl overflow-hidden bg-stone-100 mb-3 border border-stone-200">
           {photo ? (
             <img
-              src={photo}
+              src={photoAtWidth(photo, 800)}
               alt={bag.name}
+              loading="lazy"
+              decoding="async"
               className={`w-full h-full object-cover ${quiet ? 'grayscale-20 opacity-85' : ''}`}
               onError={(e) => {
                 const img = e.currentTarget;

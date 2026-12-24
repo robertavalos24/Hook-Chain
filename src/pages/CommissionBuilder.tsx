@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as ReactDOM from 'react-dom/client';
 import { useLocation, useNavigate, Link, BrowserRouter } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Sliders, Sparkles, ShieldCheck } from 'lucide-react';
-import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+import { optimizeCloudinaryUrl, photoAtWidth } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -1185,7 +1185,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     setMetaTag('name', 'geo.position', '32.8125;-96.8087');
     setMetaTag('name', 'ICBM', '32.8125, -96.8087');
 
-    const commissionImage = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
+    const commissionImage = photoAtWidth('https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg', 1200);
 
     setMetaTag('property', 'og:type', 'website');
     setMetaTag('property', 'og:title', PAGE_META.commission.title);
@@ -1752,7 +1752,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <span
               style={{
                 backgroundColor: yarn.hex,
-                backgroundImage: (yarn.isAnimalPrint && yarn.imageUrl) ? `url(${yarn.imageUrl})` : undefined,
+                backgroundImage: (yarn.isAnimalPrint && yarn.imageUrl) ? `url(${photoAtWidth(yarn.imageUrl, 400)})` : undefined,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center'
               }}
@@ -2701,7 +2701,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             <div className="flex flex-col sm:flex-row items-center gap-4 bg-white p-3.5 rounded-xl border border-[#1C1814]/10">
                               <div className="w-full sm:w-28 h-20 rounded-lg overflow-hidden shrink-0 border border-[#1C1814]/15 relative group">
                                 <img
-                                  src="https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2401.jpg"
+                                  src={photoAtWidth('https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2401.jpg', 400)}
+                                  loading="lazy"
                                   alt="Interior structured bottom baseplate with rivets"
                                   className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                                 />
