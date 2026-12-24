@@ -39,6 +39,13 @@ export const dayAfter = (day: string, days: number): string => dallasDay(momentO
 /** How many days ago a day was: 0 for today, for a day still to come and for no day at all. */
 export const daysSince = (day: string): number => Math.max(0, Math.round((momentOf(dallasToday()) - momentOf(day)) / (24 * 3600_000))) || 0;
 
+/** "today", "yesterday" or "12 days ago"; nothing for no day at all. */
+export function daysAgo(day: string): string {
+  if (!day) return "";
+  const days = daysSince(day);
+  return days > 1 ? `${days} days ago` : days ? "yesterday" : "today";
+}
+
 /** "Dec 22, 2026" */
 export const dayInWords = inDallas("en-US", { month: "short", day: "numeric", year: "numeric" });
 

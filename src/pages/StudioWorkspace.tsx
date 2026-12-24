@@ -35,10 +35,7 @@ import {
   Compass,
   Store,
   DollarSign,
-  Printer,
-  Link2,
   Calculator,
-  MoreHorizontal,
   Star,
   Menu
 } from 'lucide-react';
@@ -58,6 +55,7 @@ import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
 import { EditMaterialModal } from '../components/EditMaterialModal';
 import { EditReadyMadeBagModal } from '../components/EditReadyMadeBagModal';
 import ReadyMadeBagCard from '../components/ReadyMadeBagCard';
+import CloseButton from '../components/CloseButton';
 import CloseOnEscape from '../components/CloseOnEscape';
 import { bagState, countMessage, donationMessage, isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields, type BagState } from '../lib/readyMadeStock';
 import { putBackOffer, putBackResult } from '../lib/orderBags';
@@ -113,7 +111,6 @@ import {
   RecordPaymentModal,
   SendBalanceLinkModal,
   EditOrderModal,
-  ResendConfirmationEmailModal,
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { dollars, shortDollars } from '../lib/money';
@@ -140,6 +137,9 @@ import {
   orderTrackingLink,
   orderShippingAddress,
   newestFirst,
+  customersNumber,
+  orderName,
+  orderNumbers,
   type OrderMenuAction,
 } from '../lib/orderRows';
 import { boardBagName, matchesOrderSearch } from '../lib/productionBoard';
@@ -152,10 +152,12 @@ import MaterialSwitch from '../components/MaterialSwitch';
 import { bagColour, bagNameFrom, lineNames, matchesMaterial, orderMaterial, type MaterialFilter } from '../lib/saleMaterial';
 import CustomerList from '../components/CustomerList';
 import YarnColoursCard from '../components/YarnColoursCard';
-import { dayInWords, dayOf, daysSince, placedTime } from '../lib/dallasDay';
+import { dayInWords, dayOf, daysAgo, placedTime } from '../lib/dallasDay';
 import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
+import { paymentStatusLabel } from '../lib/orderPaymentStatus';
+import { quoteName } from '../lib/quotes';
 import { PricesPage, type TypedPrices } from '../components/PricesPage';
 import StylesPage from '../components/StylesPage';
 import type { StudioReviewItem } from '../components/StudioReviewsManager';
@@ -363,7 +365,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
   const [shippingLabelOrder, setShippingLabelOrder] = useState<any | null>(null);
   const [editOrderModalTarget, setEditOrderModalTarget] = useState<any | null>(null);
-  const [resendConfirmationOrder, setResendConfirmationOrder] = useState<any | null>(null);
   const [studioReviews, setStudioReviews] = useState<StudioReviewItem[]>([]);
   const [manualOrderForm, setManualOrderForm] = useState<{
     customerName: string;
@@ -792,8 +793,25 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       return;
     }
     mergeUpdatedOrder(reply.body.order);
-    showToast(withEmailNotice(`Order is now "${orderStatusLabel(newStatus)}".`, reply.body.emailing, reply.body.order));
+    showToast(withEmailNotice(`${nameOf(reply.body.order)} is now "${orderStatusLabel(newStatus)}".`, reply.body.emailing, reply.body.order));
   };
+
+  // What the page calls an order in its windows and messages
+  const nameOf = (order: any): string => orderName(order, orders);
+  const nameById = (id: string): string => nameOf(orders.find((o) => isOrder(o, id)) ?? { id });
+
+  // An order from the price builder or a quote is on the list right away, then as the server has it
+  const addOrder = (created: any): any => {
+    const norm = applyOrderPaymentFields(created);
+    setOrders((prev) => [norm, ...prev.filter((o) => String(o.id) !== String(norm.id))]);
+    fetchStudioState();
+    return norm;
+  };
+  const sayOrderCreated = (created: any) => {
+    const norm = addOrder(created);
+    showToast(`${nameOf(norm)} created. Total ${dollars(norm.total)}, balance due ${dollars(norm.balanceDue)}.`);
+  };
+  const sayQuoteSaved = (quote: any) => showToast(`${quoteName(quote)} saved. Total ${dollars(quote.breakdown?.finalTotal)}.`);
 
   // Saves other changes to an order and shows it as the server has it now. When that is refused the page says why, and
   // this answers nothing.
@@ -844,16 +862,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Move a finished order to bookkeeping
   const handleMoveOrderToBookkeeping = async (orderId: string) => {
     const changes = { archivedToBookkeeping: true, status: 'Paid & Complete' };
-    const saved = await changeOrder(orderId, changes, `Order #${orderId.slice(-6)} wasn't moved to bookkeeping.`);
-    if (saved) showToast(`Order #${orderId.slice(-6)} moved to bookkeeping.`);
+    const saved = await changeOrder(orderId, changes, `${nameById(orderId)} wasn't moved to bookkeeping.`);
+    if (saved) showToast(`${nameById(orderId)} moved to bookkeeping.`);
   };
 
   // Move an order back from bookkeeping to Orders
   const handleReopenOrder = async (orderId: string) => {
     const changes = { archivedToBookkeeping: false, status: 'Crocheting' };
-    const saved = await changeOrder(orderId, changes, `Order #${orderId.slice(-6)} wasn't moved back to Orders.`);
+    const saved = await changeOrder(orderId, changes, `${nameById(orderId)} wasn't moved back to Orders.`);
     if (!saved) return;
-    showToast(`Order #${orderId.slice(-6)} is back in Orders.`);
+    showToast(`${nameById(orderId)} is back in Orders.`);
     setActiveTab('orders');
   };
 
@@ -880,7 +898,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const reply = await deleteFirestoreOrder(orderId, asked.length > 0);
     setIsDeletingOrder(false);
     if (!reply.ok) {
-      showToast(whyNotSaved(reply, `Order #${orderId} wasn't deleted. Check your connection and try again.`), 'error');
+      showToast(whyNotSaved(reply, `${nameOf(orderToDelete)} wasn't deleted. Check your connection and try again.`), 'error');
       return;
     }
 
@@ -896,7 +914,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const bags = putBackResult(asked, returned);
     const deleted = isDonatedBag(orderToDelete)
       ? `The donation of "${orderBagName(orderToDelete)}" is deleted, in Orders and in your books.`
-      : `Order #${orderId} deleted, along with its bookkeeping entry.`;
+      : `${nameOf(orderToDelete)} deleted, along with its bookkeeping entry.`;
     showToast(`${deleted} ${bags.text}`.trim(), bags.ok ? 'success' : 'error');
     setOrderToDelete(null);
   };
@@ -918,11 +936,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
     // The pop-up stays open, with what was typed, until the order is saved.
     setIsSavingOrderEdit(true);
-    const saved = await changeOrder(orderId, changes, `Order #${orderId} wasn't saved.`);
+    const saved = await changeOrder(orderId, changes, `${nameOf(details.order)} wasn't saved.`);
     setIsSavingOrderEdit(false);
     if (!saved) return;
     setDetails(null);
-    showToast(withEmailNotice(`Order #${orderId} saved.`, saved.emailing, saved.order));
+    showToast(withEmailNotice(`${nameOf(saved.order)} saved.`, saved.emailing, saved.order));
   };
 
   // Real Studio Materials Mapped for Manual Orders (Strictly From Studio Catalog, Zero Injected Data)
@@ -1118,10 +1136,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       showToast(whyNotSaved(reply, `The order for ${newOrderPayload.customerName} wasn't saved. Check your connection and try again.`), 'error');
       return;
     }
-    const savedOrder = reply.body.order;
-    setOrders(prev => [savedOrder, ...prev.filter(o => !isOrder(o, savedOrder.id))]);
     setIsManualOrderModalOpen(false);
-    showToast(`New order added for ${savedOrder.customerName}.`);
+    sayOrderCreated(reply.body.order);
   };
 
   // Materials
@@ -1563,6 +1579,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // The records come in the order of their numbers.
   const ordersNewestFirst = useMemo(() => newestFirst(orders), [orders]);
+  const orderNumberMap = useMemo(() => orderNumbers(orders), [orders]);
 
   const [ordersStatusFilter, setOrdersStatusFilter] = useState<string>('all');
   const [ordersMaterial, setOrdersMaterial] = useState<MaterialFilter>('all');
@@ -1698,10 +1715,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         if (ordersDateTo && isoDate > ordersDateTo) return false;
       }
 
-      return matchesOrderSearch(o, ordersSearch, orderBagName(o));
+      return matchesOrderSearch(o, ordersSearch, orderBagName(o), orderNumberMap.get(String(o.id || o.orderId)));
     });
   }, [
     ordersNewestFirst,
+    orderNumberMap,
     owedOrders,
     ordersFilter,
     ordersStatusFilter,
@@ -1714,7 +1732,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   const ORDERS_PAGE_SIZE = 25;
   const [ordersPage, setOrdersPage] = useState(1);
-  const [openOrderMenuId, setOpenOrderMenuId] = useState<string | null>(null);
   // Orders whose tracking box is open (from "Ship order", the "..." menu or the missing-number note).
   const [handoverRowOpen, setHandoverRowOpen] = useState<Set<string>>(() => new Set());
 
@@ -1793,15 +1810,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setOrdersPage(1);
   }, [ordersFilter, ordersStatusFilter, ordersMaterial, ordersDateFrom, ordersDateTo, ordersSearch]);
 
-  useEffect(() => {
-    if (!openOrderMenuId) return;
-    const closeMenu = () => setOpenOrderMenuId(null);
-    window.addEventListener('click', closeMenu);
-    return () => window.removeEventListener('click', closeMenu);
-  }, [openOrderMenuId]);
-
   const noOrdersText = ordersLoaded
-    ? orders.length === 0 ? 'No orders yet.' : 'No orders match.'
+    ? orders.length === 0 ? 'No orders yet.' : ordersFilter === 'owed' && !owedOrders.length ? 'No order has a balance due.' : 'No orders match.'
     : loadFailed ? "Your orders couldn't be loaded." : 'Loading your orders…';
   const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PAGE_SIZE));
   const safeOrdersPage = Math.min(ordersPage, totalOrderPages);
@@ -1817,17 +1827,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, [owedOrders]);
 
   const formatOrderDate = useCallback((order: any): string => dayInWords(dayOf(order)) || 'Recent', []);
-
-  // Sequential order number map starting from #0 onwards (sorted chronologically)
-  const orderNumberMap = useMemo(() => {
-    const map = new Map<string, number>();
-    const sorted = [...orders].sort((a, b) => placedTime(a) - placedTime(b));
-    sorted.forEach((o, index) => {
-      const key = String(o.id || o.orderId);
-      map.set(key, index);
-    });
-    return map;
-  }, [orders]);
 
   // Helper to distinguish raw supplies from finished bags
   const isRawMaterial = useCallback((m: any) => {
@@ -2310,35 +2309,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               recipes={styles}
               materials={materials}
               defaultDepositPercent={Number(appSettings?.depositPercent) || 50}
-              onOrderCreated={(createdOrder) => {
-                const norm = applyOrderPaymentFields(createdOrder);
-                setOrders((prev) => [
-                  norm,
-                  ...prev.filter((o) => String(o.id) !== String(norm.id)),
-                ]);
-                fetchStudioState();
-                showToast(`Order #${String(norm.id).slice(-6)} created (${dollars(norm.total)}).`);
-              }}
-              onQuoteSaved={(savedQuote) => {
-                showToast(`Quote #${String(savedQuote.id).slice(-6)} saved (${dollars(savedQuote.breakdown?.finalTotal)}).`);
-              }}
+              onOrderCreated={sayOrderCreated}
+              onQuoteSaved={sayQuoteSaved}
             />
 
-            <QuotesManagerPanel
-              onOrderConverted={(convertedOrder) => {
-                const norm = applyOrderPaymentFields(convertedOrder);
-                setOrders((prev) => [
-                  norm,
-                  ...prev.filter((o) => String(o.id) !== String(norm.id)),
-                ]);
-                fetchStudioState();
-                showToast(
-                  `Quote turned into order #${String(norm.id).slice(
-                    -6
-                  )}. The deposit link is ready for you to send.`
-                );
-              }}
-            />
+            <QuotesManagerPanel orders={orders} onOrderConverted={addOrder} onOpenOrder={handleOpenEditOrderModal} />
           </div>
         )}
 
@@ -2350,7 +2325,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
                 <div className="hidden sm:block min-w-0">
                   <h3 className="font-serif font-bold text-xl">All orders</h3>
-                  <p className="text-xs text-stone-500 mt-1">Newest first. The dark button moves an order to its next step; the &quot;…&quot; button holds everything else.</p>
+                  <p className="text-xs text-stone-500 mt-1">{ordersFilter === 'owed' ? 'Oldest first.' : 'Newest first.'} The dark button moves an order to its next step; the &quot;…&quot; button holds everything else.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
                   <button
@@ -2483,6 +2458,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <button
                         type="button"
                         onClick={() => setOrdersSearch('')}
+                        aria-label="Clear search"
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-700 cursor-pointer p-1"
                       >
                         ✕
@@ -2532,192 +2508,194 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </div>
 
               {/* Orders Table (Paginated at 25 rows, with "..." row actions menu) */}
-              {ordersFilter === 'owed' ? (
-                <div
-                  data-testid="owed-orders-table-container"
-                  className="overflow-x-auto rounded-2xl border border-stone-200/70 bg-white"
-                >
-                  <table className="w-full min-w-[960px] text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-stone-200/70 text-[11px] text-stone-500 font-semibold bg-amber-50/40">
-                        <th className="py-3 px-4">Customer</th>
-                        <th className="py-3 px-4">Bag</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Total</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Paid</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Balance Due</th>
-                        <th className="py-3 px-4 whitespace-nowrap">Days Since Order</th>
-                        <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100 text-xs">
-                      {filteredOrders.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="py-8 text-center text-stone-500 font-serif">
-                            No orders currently have a remaining balance due.
-                          </td>
-                        </tr>
-                      ) : (
-                        paginatedOrders.map((o) => {
-                          const paymentNorm = normalizeOrderPayments(o);
-                          const daysAgo = daysSince(dayOf(o));
-                          const orderDate = formatOrderDate(o);
-                          const isRowMenuOpen = openOrderMenuId === String(o.id);
+              {/* Order cards (phones and tablets) */}
+              <div
+                data-testid="mobile-orders-card-list"
+                className="xl:hidden grid grid-cols-1 lg:grid-cols-2 gap-3 items-start"
+              >
+                {filteredOrders.length === 0 ? (
+                  <div className="p-6 text-center text-stone-500 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
+                    {noOrdersText}
+                  </div>
+                ) : (
+                  paginatedOrders.map((o) => {
+                    const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
+                    const donation = isDonatedBag(o);
+                    const paymentNorm = normalizeOrderPayments(o);
+                    const contact = o.customerEmail || o.customerContact || '';
+                    const trackingOpen = !donation && handoverRowOpen.has(String(o.id));
+                    const trackingLink = donation ? null : orderTrackingLink(o);
+                    const statusBox = orderStatusBox(o.status, { withDonated: true });
 
-                          return (
-                            <tr
-                              key={o.id}
-                              data-testid={`owed-order-row-${o.id}`}
-                              className="hover:bg-stone-50/80 transition-colors"
-                            >
-                              <td className="py-3.5 px-4">
-                                <div className="font-semibold text-stone-900">
-                                  {customerLabel(o)}
-                                </div>
-                                <div className="text-[11px] text-stone-500">
-                                  {o.customerEmail || o.customerContact || `#${o.id}`}
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <div className="font-semibold text-stone-900 break-words">{orderBagName(o)}</div>
-                              </td>
-                              <td
-                                data-testid="owed-row-total"
-                                className="py-3.5 px-4 font-bold text-stone-900 whitespace-nowrap"
+                    return (
+                      <div
+                        key={o.id}
+                        data-testid={`mobile-order-card-${o.id}`}
+                        className={`@container px-4 pt-3.5 ${donation ? 'pb-3.5' : 'pb-1'} rounded-2xl border border-stone-200 bg-[#FAF8F5]/70 space-y-2.5`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="font-bold text-sm text-stone-900">#{seqNumber}</span>
+                              <span className="text-[11px] text-stone-500">{formatOrderDate(o)}</span>
+                              <span
+                                data-testid={`order-status-text-${o.id}`}
+                                className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${
+                                  donation
+                                    ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                    : isOrderFinished(o.status)
+                                    ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                                    : 'bg-white text-stone-800 border-stone-300'
+                                }`}
                               >
-                                {dollars(paymentNorm.total)}
-                              </td>
-                              <td
-                                data-testid="owed-row-paid"
-                                className="py-3.5 px-4 font-semibold text-emerald-800 whitespace-nowrap"
-                              >
-                                {dollars(paymentNorm.amountPaid)}
-                              </td>
-                              <td
-                                data-testid="owed-row-balance-due"
-                                className="py-3.5 px-4 font-bold text-amber-900 whitespace-nowrap"
-                              >
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200">
-                                  {dollars(paymentNorm.balanceDue)}
-                                </span>
-                              </td>
-                              <td
-                                data-testid="owed-row-days-since"
-                                className="py-3.5 px-4 text-stone-700 whitespace-nowrap"
-                              >
-                                <span className="font-bold text-stone-900">
-                                  {daysAgo} {daysAgo === 1 ? 'day' : 'days'}
-                                </span>
-                                <span className="block text-[10px] text-stone-400">
-                                  ({orderDate})
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                <div className="relative inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
-                                  <button
-                                    type="button"
-                                    data-testid={`owed-row-menu-btn-${o.id}`}
-                                    onClick={() => setOpenOrderMenuId(isRowMenuOpen ? null : String(o.id))}
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
-                                    title="Order actions"
-                                  >
-                                    <MoreHorizontal size={16} />
-                                  </button>
+                                {donation ? 'Donated' : statusBox.choices.find((c) => c.value === statusBox.value)?.label || orderStatusLabel(o.status)}
+                              </span>
+                            </div>
+                            <div className="font-semibold text-sm text-stone-900 mt-1 break-words">{customerLabel(o)}</div>
+                            <div className="text-xs text-stone-500 truncate" title={contact}>
+                              {contact || 'No email on file'}
+                            </div>
+                            {ordersFilter === 'owed' && dayOf(o) && <div className="text-xs text-stone-600">Ordered {daysAgo(dayOf(o))}</div>}
+                          </div>
+                          <div className="text-right shrink-0">
+                            {donation ? (
+                              <span className="block text-xs text-stone-600">{dollars(donationValue(o))} value</span>
+                            ) : (
+                              <>
+                                <span className="font-semibold text-sm text-stone-900 block">{dollars(paymentNorm.total)}</span>
+                                {paymentNorm.balanceDue > 0.009 ? (
+                                  <span className="block text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</span>
+                                ) : paymentNorm.total > 0 ? (
+                                  <span className="block text-[11px] text-emerald-700">Paid</span>
+                                ) : null}
+                              </>
+                            )}
+                          </div>
+                          <OrderRowMenu
+                            order={o}
+                            trackingOpen={trackingOpen}
+                            label={`More for order ${seqNumber}`}
+                            testId={`mobile-order-more-${o.id}`}
+                            onAction={handleOrderMenuAction}
+                          />
+                        </div>
 
-                                  {isRowMenuOpen && (
-                                    <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
-                                      <button
-                                        type="button"
-                                        data-testid="owed-row-edit-order-btn"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setEditOrderModalTarget(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Edit3 size={13} className="text-stone-500" />
-                                        <span>Edit order</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setRecordPaymentOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <DollarSign size={13} className="text-[#7A5D33]" />
-                                        <span>Record payment</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        data-testid="owed-row-send-balance-link-btn"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setBalanceLinkOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Link2 size={13} className="text-[#7A5D33]" />
-                                        <span>Send balance link</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setPrintInvoiceOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Printer size={13} className="text-stone-500" />
-                                        <span>Print invoice</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        data-testid="owed-row-resend-confirmation-btn"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setResendConfirmationOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Mail size={13} className="text-[#7A5D33]" />
-                                        <span>Resend confirmation</span>
-                                      </button>
-                                      <div className="my-1 border-t border-stone-100" />
-                                      <button
-                                        type="button"
-                                        data-testid={`owed-row-delete-order-btn-${o.id}`}
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          openDeleteOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Trash2 size={13} className="text-rose-600" />
-                                        <span>Delete order</span>
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <>
-                  {/* Order cards (phones and tablets) */}
-                  <div
-                    data-testid="mobile-orders-card-list"
-                    className="xl:hidden grid grid-cols-1 lg:grid-cols-2 gap-3 items-start"
-                  >
-                    {filteredOrders.length === 0 ? (
-                      <div className="p-6 text-center text-stone-500 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
-                        {noOrdersText}
+                        {/* The bag, with the next step beside it when the card is wide enough (a tablet held upright). */}
+                        <div className="flex flex-col gap-3 @min-[400px]:flex-row @min-[400px]:items-center">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                              <span className="font-semibold text-stone-900 break-words">{orderBagName(o)}</span>
+                              {orderMaterial(o) !== 'crochet' && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8] text-[10px] font-bold">Leather</span>
+                              )}
+                              {isCustomOrderRow(o) && (
+                                <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">Custom</span>
+                              )}
+                            </div>
+                            <div className="text-xs text-stone-600 mt-0.5 break-words">{orderRowDetailLine(o)}</div>
+                            {trackingLink && (
+                              <a
+                                data-testid={`order-row-tracking-link-${o.id}`}
+                                href={trackingLink.href}
+                                title={trackingLink.title}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-block mt-0.5 text-xs text-[#7A5D33] underline underline-offset-2"
+                              >
+                                {trackingLink.label}
+                              </a>
+                            )}
+                            {!donation && !trackingLink && !trackingOpen && needsTrackingNumber(o) && (
+                              <button
+                                type="button"
+                                data-testid={`order-tracking-hint-${o.id}`}
+                                onClick={() => openTrackingBox(o.id)}
+                                className="block mt-0.5 text-xs text-amber-800 underline underline-offset-2 cursor-pointer"
+                              >
+                                No tracking number yet
+                              </button>
+                            )}
+                            <UnsentEmailHint order={o} onOpen={setEmailOrder} className="text-xs" />
+                          </div>
+
+                          <OrderNextStepButton
+                            order={o}
+                            onSetStatus={updateOrderStatus}
+                            onShip={(ord) => openTrackingBox(ord.id)}
+                            className="w-full min-h-[44px] @min-[400px]:w-auto @min-[400px]:shrink-0"
+                          />
+                        </div>
+
+                        {trackingOpen && (
+                          <OrderTrackingAndPickupControl
+                            order={o}
+                            compact
+                            startOpen
+                            onOrderUpdated={mergeUpdatedOrder}
+                            onPrintLabel={(ord) => setShippingLabelOrder(ord)}
+                            onClose={() => closeTrackingBox(o.id)}
+                          />
+                        )}
+
+                        {!donation && (
+                          <details data-testid={`mobile-order-more-details-${o.id}`} className="group border-t border-stone-200/70">
+                            <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[44px] flex items-center justify-between text-[13px] text-stone-600 cursor-pointer select-none">
+                              <span className="group-open:hidden">Payment and status</span>
+                              <span className="hidden group-open:inline">Show less</span>
+                              <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+                            </summary>
+                            <div className="space-y-3 pb-3">
+                              <OrderPaymentSummary
+                                order={o}
+                                compact
+                                hideActionButtons
+                                hideTrackingControls
+                                onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                                onOrderUpdated={mergeUpdatedOrder}
+                              />
+                              <label className="block text-xs text-stone-700">
+                                <span className="block mb-1 font-medium">Status</span>
+                                <select
+                                  aria-label={`Status of ${nameOf(o)}`}
+                                  value={statusBox.value}
+                                  onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                  className="w-full min-h-[44px] px-3 py-2 border border-stone-200 rounded-xl text-xs font-medium bg-white text-stone-800 focus:outline-none focus:border-[#7A5D33]"
+                                >
+                                  {statusBox.choices.map((c) => (
+                                    <option key={c.value} value={c.value}>
+                                      {c.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                          </details>
+                        )}
                       </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Orders table (computer screens) */}
+              <div className="hidden xl:block overflow-x-auto rounded-2xl border border-stone-200/70 bg-white">
+                <table data-testid="orders-table" className="w-full min-w-[680px] text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-stone-200/70 text-[12px] text-stone-500 font-medium bg-stone-50/40">
+                      <th className="py-2.5 pl-4 pr-3 font-medium">Order</th>
+                      <th className="py-2.5 px-3 font-medium">Bag</th>
+                      <th className="py-2.5 px-3 w-px whitespace-nowrap font-medium">Total</th>
+                      <th className="py-2.5 px-3 w-px whitespace-nowrap font-medium">Status</th>
+                      <th className="py-2.5 pl-3 pr-4 w-px text-right whitespace-nowrap font-medium"><span className="sr-only">Next step and more</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-xs">
+                    {filteredOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-stone-500 font-serif">
+                          {noOrdersText}
+                        </td>
+                      </tr>
                     ) : (
                       paginatedOrders.map((o) => {
                         const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
@@ -2729,61 +2707,25 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         const statusBox = orderStatusBox(o.status, { withDonated: true });
 
                         return (
-                          <div
-                            key={o.id}
-                            data-testid={`mobile-order-card-${o.id}`}
-                            className={`@container px-4 pt-3.5 ${donation ? 'pb-3.5' : 'pb-1'} rounded-2xl border border-stone-200 bg-[#FAF8F5]/70 space-y-2.5`}
-                          >
-                            <div className="flex items-start gap-2">
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                  <span className="font-bold text-sm text-stone-900">#{seqNumber}</span>
-                                  <span className="text-[11px] text-stone-500">{formatOrderDate(o)}</span>
-                                  <span
-                                    data-testid={`order-status-text-${o.id}`}
-                                    className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${
-                                      donation
-                                        ? 'bg-amber-50 text-amber-900 border-amber-200'
-                                        : isOrderFinished(o.status)
-                                        ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                                        : 'bg-white text-stone-800 border-stone-300'
-                                    }`}
-                                  >
-                                    {donation ? 'Donated' : statusBox.choices.find((c) => c.value === statusBox.value)?.label || orderStatusLabel(o.status)}
+                          <React.Fragment key={o.id}>
+                            <tr data-testid={`order-row-${o.id}`} className={`hover:bg-stone-50/80 transition-colors ${trackingOpen ? '[&>td]:pb-1.5' : ''}`}>
+                              <td className="py-3 pl-4 pr-3 max-w-[14.5rem]">
+                                <div className="flex items-baseline gap-2">
+                                  <span className="shrink-0 min-w-[2.25rem] text-stone-500 tabular-nums" title={customersNumber(o)}>
+                                    #{seqNumber}
+                                  </span>
+                                  <span className="min-w-0 font-semibold text-sm text-stone-900 break-words">{customerLabel(o)}</span>
+                                </div>
+                                <div className="flex gap-2 mt-0.5 pl-[2.75rem] text-[11px] text-stone-500">
+                                  <span className="shrink-0">{formatOrderDate(o)}</span>
+                                  <span className="min-w-0 truncate" title={contact}>
+                                    {contact || 'No email on file'}
                                   </span>
                                 </div>
-                                <div className="font-semibold text-sm text-stone-900 mt-1 break-words">{customerLabel(o)}</div>
-                                <div className="text-xs text-stone-500 truncate" title={contact}>
-                                  {contact || 'No email on file'}
-                                </div>
-                              </div>
-                              <div className="text-right shrink-0">
-                                {donation ? (
-                                  <span className="block text-xs text-stone-600">{dollars(donationValue(o))} value</span>
-                                ) : (
-                                  <>
-                                    <span className="font-semibold text-sm text-stone-900 block">{dollars(paymentNorm.total)}</span>
-                                    {paymentNorm.balanceDue > 0.009 ? (
-                                      <span className="block text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</span>
-                                    ) : paymentNorm.total > 0 ? (
-                                      <span className="block text-[11px] text-emerald-700">Paid</span>
-                                    ) : null}
-                                  </>
-                                )}
-                              </div>
-                              <OrderRowMenu
-                                order={o}
-                                trackingOpen={trackingOpen}
-                                label={`More for order ${seqNumber}`}
-                                testId={`mobile-order-more-${o.id}`}
-                                onAction={handleOrderMenuAction}
-                              />
-                            </div>
-
-                            {/* The bag, with the next step beside it when the card is wide enough (a tablet held upright). */}
-                            <div className="flex flex-col gap-3 @min-[400px]:flex-row @min-[400px]:items-center">
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                                {ordersFilter === 'owed' && dayOf(o) && <div className="pl-[2.75rem] text-[11px] text-stone-600">Ordered {daysAgo(dayOf(o))}</div>}
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-semibold text-stone-900 break-words">{orderBagName(o)}</span>
                                   {orderMaterial(o) !== 'crochet' && (
                                     <span className="px-1.5 py-0.5 rounded bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8] text-[10px] font-bold">Leather</span>
@@ -2792,7 +2734,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">Custom</span>
                                   )}
                                 </div>
-                                <div className="text-xs text-stone-600 mt-0.5 break-words">{orderRowDetailLine(o)}</div>
+                                <div className="text-[11px] text-stone-600 mt-0.5 break-words">{orderRowDetailLine(o)}</div>
                                 {trackingLink && (
                                   <a
                                     data-testid={`order-row-tracking-link-${o.id}`}
@@ -2800,7 +2742,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     title={trackingLink.title}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-block mt-0.5 text-xs text-[#7A5D33] underline underline-offset-2"
+                                    className="inline-block mt-0.5 text-[11px] text-[#7A5D33] underline underline-offset-2"
                                   >
                                     {trackingLink.label}
                                   </a>
@@ -2810,241 +2752,98 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     type="button"
                                     data-testid={`order-tracking-hint-${o.id}`}
                                     onClick={() => openTrackingBox(o.id)}
-                                    className="block mt-0.5 text-xs text-amber-800 underline underline-offset-2 cursor-pointer"
+                                    className="block mt-0.5 text-[11px] text-amber-800 underline underline-offset-2 cursor-pointer"
                                   >
                                     No tracking number yet
                                   </button>
                                 )}
-                                <UnsentEmailHint order={o} onOpen={setEmailOrder} className="text-xs" />
-                              </div>
-
-                              <OrderNextStepButton
-                                order={o}
-                                onSetStatus={updateOrderStatus}
-                                onShip={(ord) => openTrackingBox(ord.id)}
-                                className="w-full min-h-[44px] @min-[400px]:w-auto @min-[400px]:shrink-0"
-                              />
-                            </div>
-
-                            {trackingOpen && (
-                              <OrderTrackingAndPickupControl
-                                order={o}
-                                compact
-                                startOpen
-                                onOrderUpdated={mergeUpdatedOrder}
-                                onPrintLabel={(ord) => setShippingLabelOrder(ord)}
-                                onClose={() => closeTrackingBox(o.id)}
-                              />
-                            )}
-
-                            {!donation && (
-                              <details data-testid={`mobile-order-more-details-${o.id}`} className="group border-t border-stone-200/70">
-                                <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[44px] flex items-center justify-between text-[13px] text-stone-600 cursor-pointer select-none">
-                                  <span className="group-open:hidden">Payment and status</span>
-                                  <span className="hidden group-open:inline">Show less</span>
-                                  <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
-                                </summary>
-                                <div className="space-y-3 pb-3">
-                                  <OrderPaymentSummary
+                                <UnsentEmailHint order={o} onOpen={setEmailOrder} className="text-[11px]" />
+                              </td>
+                              <td className="py-3 px-3 whitespace-nowrap text-stone-900">
+                                {donation ? (
+                                  <div>
+                                    <div className="text-stone-500">$0.00</div>
+                                    <div className="text-[11px] text-amber-800" title="Fair market value, for the tax deduction">
+                                      {dollars(donationValue(o))} value
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div data-testid={`order-total-${o.id}`}>
+                                    <div className="font-semibold text-stone-900">{dollars(paymentNorm.total)}</div>
+                                    {paymentNorm.balanceDue > 0.009 ? (
+                                      <div className="text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</div>
+                                    ) : paymentNorm.total > 0 ? (
+                                      <div className="text-[11px] text-emerald-700">Paid</div>
+                                    ) : null}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 whitespace-nowrap">
+                                {donation ? (
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-900 border border-amber-200">
+                                    Donated
+                                  </span>
+                                ) : (
+                                  <select
+                                    data-testid={`order-status-${o.id}`}
+                                    aria-label={`Status of order ${seqNumber}`}
+                                    value={statusBox.value}
+                                    onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                    className={`max-w-[13rem] min-h-[40px] pl-2.5 pr-1.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33] cursor-pointer ${
+                                      isOrderFinished(o.status)
+                                        ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                                        : 'bg-white text-stone-800 border-stone-300'
+                                    }`}
+                                  >
+                                    {statusBox.choices.map((c) => (
+                                      <option key={c.value} value={c.value}>
+                                        {c.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </td>
+                              <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <OrderNextStepButton
                                     order={o}
-                                    compact
-                                    hideActionButtons
-                                    hideTrackingControls
-                                    onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
-                                    onOrderUpdated={mergeUpdatedOrder}
+                                    onSetStatus={updateOrderStatus}
+                                    onShip={(ord) => openTrackingBox(ord.id)}
                                   />
-                                  <label className="block text-xs text-stone-700">
-                                    <span className="block mb-1 font-medium">Status</span>
-                                    <select
-                                      aria-label={`Order status for ${o.id}`}
-                                      value={statusBox.value}
-                                      onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                      className="w-full min-h-[44px] px-3 py-2 border border-stone-200 rounded-xl text-xs font-medium bg-white text-stone-800 focus:outline-none focus:border-[#7A5D33]"
-                                    >
-                                      {statusBox.choices.map((c) => (
-                                        <option key={c.value} value={c.value}>
-                                          {c.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </label>
+                                  <OrderRowMenu
+                                    order={o}
+                                    trackingOpen={trackingOpen}
+                                    label={`More for order ${seqNumber}`}
+                                    testId={`order-row-menu-btn-${o.id}`}
+                                    direction="down"
+                                    onAction={handleOrderMenuAction}
+                                  />
                                 </div>
-                              </details>
+                              </td>
+                            </tr>
+                            {trackingOpen && (
+                              <tr data-testid={`order-handover-row-${o.id}`}>
+                                <td colSpan={5} className="pl-[3.75rem] pr-4 pb-3.5 pt-0">
+                                  <div className="max-w-[560px]">
+                                    <OrderTrackingAndPickupControl
+                                      order={o}
+                                      compact
+                                      startOpen
+                                      onOrderUpdated={mergeUpdatedOrder}
+                                      onPrintLabel={(ord) => setShippingLabelOrder(ord)}
+                                      onClose={() => closeTrackingBox(o.id)}
+                                    />
+                                  </div>
+                                </td>
+                              </tr>
                             )}
-                          </div>
+                          </React.Fragment>
                         );
                       })
                     )}
-                  </div>
-
-                  {/* Orders table (computer screens) */}
-                  <div className="hidden xl:block overflow-x-auto rounded-2xl border border-stone-200/70 bg-white">
-                    <table data-testid="orders-table" className="w-full min-w-[680px] text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-stone-200/70 text-[12px] text-stone-500 font-medium bg-stone-50/40">
-                          <th className="py-2.5 pl-4 pr-3 font-medium">Order</th>
-                          <th className="py-2.5 px-3 font-medium">Bag</th>
-                          <th className="py-2.5 px-3 w-px whitespace-nowrap font-medium">Total</th>
-                          <th className="py-2.5 px-3 w-px whitespace-nowrap font-medium">Status</th>
-                          <th className="py-2.5 pl-3 pr-4 w-px text-right whitespace-nowrap font-medium"><span className="sr-only">Next step and more</span></th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-stone-100 text-xs">
-                        {filteredOrders.length === 0 ? (
-                          <tr>
-                            <td colSpan={5} className="py-8 text-center text-stone-500 font-serif">
-                              {noOrdersText}
-                            </td>
-                          </tr>
-                        ) : (
-                          paginatedOrders.map((o) => {
-                            const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
-                            const donation = isDonatedBag(o);
-                            const paymentNorm = normalizeOrderPayments(o);
-                            const contact = o.customerEmail || o.customerContact || '';
-                            const trackingOpen = !donation && handoverRowOpen.has(String(o.id));
-                            const trackingLink = donation ? null : orderTrackingLink(o);
-                            const statusBox = orderStatusBox(o.status, { withDonated: true });
-
-                            return (
-                              <React.Fragment key={o.id}>
-                                <tr data-testid={`order-row-${o.id}`} className={`hover:bg-stone-50/80 transition-colors ${trackingOpen ? '[&>td]:pb-1.5' : ''}`}>
-                                  <td className="py-3 pl-4 pr-3 max-w-[14.5rem]">
-                                    <div className="flex items-baseline gap-2">
-                                      <span className="shrink-0 min-w-[2.25rem] text-stone-500 tabular-nums" title={`Order ${o.id || o.orderId}`}>
-                                        #{seqNumber}
-                                      </span>
-                                      <span className="min-w-0 font-semibold text-sm text-stone-900 break-words">{customerLabel(o)}</span>
-                                    </div>
-                                    <div className="flex gap-2 mt-0.5 pl-[2.75rem] text-[11px] text-stone-500">
-                                      <span className="shrink-0">{formatOrderDate(o)}</span>
-                                      <span className="min-w-0 truncate" title={contact}>
-                                        {contact || 'No email on file'}
-                                      </span>
-                                    </div>
-                                  </td>
-                                  <td className="py-3 px-3">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="font-semibold text-stone-900 break-words">{orderBagName(o)}</span>
-                                      {orderMaterial(o) !== 'crochet' && (
-                                        <span className="px-1.5 py-0.5 rounded bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8] text-[10px] font-bold">Leather</span>
-                                      )}
-                                      {isCustomOrderRow(o) && (
-                                        <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">Custom</span>
-                                      )}
-                                    </div>
-                                    <div className="text-[11px] text-stone-600 mt-0.5 break-words">{orderRowDetailLine(o)}</div>
-                                    {trackingLink && (
-                                      <a
-                                        data-testid={`order-row-tracking-link-${o.id}`}
-                                        href={trackingLink.href}
-                                        title={trackingLink.title}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-block mt-0.5 text-[11px] text-[#7A5D33] underline underline-offset-2"
-                                      >
-                                        {trackingLink.label}
-                                      </a>
-                                    )}
-                                    {!donation && !trackingLink && !trackingOpen && needsTrackingNumber(o) && (
-                                      <button
-                                        type="button"
-                                        data-testid={`order-tracking-hint-${o.id}`}
-                                        onClick={() => openTrackingBox(o.id)}
-                                        className="block mt-0.5 text-[11px] text-amber-800 underline underline-offset-2 cursor-pointer"
-                                      >
-                                        No tracking number yet
-                                      </button>
-                                    )}
-                                    <UnsentEmailHint order={o} onOpen={setEmailOrder} className="text-[11px]" />
-                                  </td>
-                                  <td className="py-3 px-3 whitespace-nowrap text-stone-900">
-                                    {donation ? (
-                                      <div>
-                                        <div className="text-stone-500">$0.00</div>
-                                        <div className="text-[11px] text-amber-800" title="Fair market value, for the tax deduction">
-                                          {dollars(donationValue(o))} value
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <div data-testid={`order-total-${o.id}`}>
-                                        <div className="font-semibold text-stone-900">{dollars(paymentNorm.total)}</div>
-                                        {paymentNorm.balanceDue > 0.009 ? (
-                                          <div className="text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</div>
-                                        ) : paymentNorm.total > 0 ? (
-                                          <div className="text-[11px] text-emerald-700">Paid</div>
-                                        ) : null}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="py-3 px-3 whitespace-nowrap">
-                                    {donation ? (
-                                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-900 border border-amber-200">
-                                        Donated
-                                      </span>
-                                    ) : (
-                                      <select
-                                        data-testid={`order-status-${o.id}`}
-                                        aria-label={`Status of order ${seqNumber}`}
-                                        value={statusBox.value}
-                                        onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                        className={`max-w-[13rem] min-h-[40px] pl-2.5 pr-1.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33] cursor-pointer ${
-                                          isOrderFinished(o.status)
-                                            ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                                            : 'bg-white text-stone-800 border-stone-300'
-                                        }`}
-                                      >
-                                        {statusBox.choices.map((c) => (
-                                          <option key={c.value} value={c.value}>
-                                            {c.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    )}
-                                  </td>
-                                  <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                                    <div className="inline-flex items-center justify-end gap-1.5">
-                                      <OrderNextStepButton
-                                        order={o}
-                                        onSetStatus={updateOrderStatus}
-                                        onShip={(ord) => openTrackingBox(ord.id)}
-                                      />
-                                      <OrderRowMenu
-                                        order={o}
-                                        trackingOpen={trackingOpen}
-                                        label={`More for order ${seqNumber}`}
-                                        testId={`order-row-menu-btn-${o.id}`}
-                                        direction="down"
-                                        onAction={handleOrderMenuAction}
-                                      />
-                                    </div>
-                                  </td>
-                                </tr>
-                                {trackingOpen && (
-                                  <tr data-testid={`order-handover-row-${o.id}`}>
-                                    <td colSpan={5} className="pl-[3.75rem] pr-4 pb-3.5 pt-0">
-                                      <div className="max-w-[560px]">
-                                        <OrderTrackingAndPickupControl
-                                          order={o}
-                                          compact
-                                          startOpen
-                                          onOrderUpdated={mergeUpdatedOrder}
-                                          onPrintLabel={(ord) => setShippingLabelOrder(ord)}
-                                          onClose={() => closeTrackingBox(o.id)}
-                                        />
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </React.Fragment>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
+                  </tbody>
+                </table>
+              </div>
 
               {/* 25-Row Pagination Controls */}
               {filteredOrders.length > ORDERS_PAGE_SIZE && (
@@ -3091,7 +2890,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onOrderPaymentUpdated={(updated, emailing) => {
                 if (!updated) return;
                 mergeUpdatedOrder(updated);
-                if (emailing) showToast(withEmailNotice('Order saved.', emailing, updated));
+                if (emailing) showToast(withEmailNotice(`${nameOf(updated)} saved.`, emailing, updated));
                 fetchStudioState();
               }}
             />
@@ -3640,20 +3439,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       {/* MODAL: ADD MATERIAL */}
       {isAddMaterialModalOpen && (
-        <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <CloseOnEscape close={() => setIsAddMaterialModalOpen(false)} busy={isAddingMaterial} />
-          <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-md max-h-full overflow-y-auto p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <h3 className="font-serif font-bold text-lg text-stone-900">Add a material</h3>
-              <button
-                type="button"
-                onClick={() => setIsAddMaterialModalOpen(false)}
-                title="Close"
-                aria-label="Close"
-                className="text-stone-400 hover:text-stone-800 text-sm font-bold"
-              >
-                ✕
-              </button>
+              <CloseButton onClick={() => setIsAddMaterialModalOpen(false)} />
             </div>
 
             <form onSubmit={handleCreateMaterial} data-testid="add-material-form" className="space-y-3.5 text-xs">
@@ -3826,7 +3617,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 />
               </div>
 
-              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex justify-end gap-2.5">
+              <div className="sticky -bottom-6 -mb-6 z-20 bg-white pt-3 pb-5 border-t border-stone-200 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsAddMaterialModalOpen(false)}
@@ -3860,15 +3651,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <AlertCircle size={20} />
                 <h3 className="font-serif font-bold text-lg text-stone-900">{deletesGift ? 'Delete donation' : 'Delete order'}</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setOrderToDelete(null)}
-                title="Close"
-                aria-label="Close"
-                className="text-stone-400 hover:text-stone-600 p-1 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setOrderToDelete(null)} />
             </div>
 
             <div className="py-4 space-y-3 text-xs text-stone-600">
@@ -3881,11 +3664,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </p>
               ) : (
                 <p>
-                  Order{' '}
-                  <span className="font-bold text-stone-900">
-                    #{orderToDelete.id || orderToDelete.orderId}
-                  </span>{' '}
-                  ({customerLabel(orderToDelete)}, {orderBagName(orderToDelete)})
+                  <span className="font-bold text-stone-900">{nameOf(orderToDelete)}</span>, {orderBagName(orderToDelete)}
                 </p>
               )}
 
@@ -3949,21 +3728,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <AlertCircle size={20} />
                 <h3 className="font-serif font-bold text-lg text-stone-900">Delete bag</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setPieceToDelete(null)}
-                className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setPieceToDelete(null)} />
             </div>
 
             <div className="py-4 space-y-2.5 text-xs text-stone-700">
               <p className="font-medium text-sm text-stone-900">
-                Delete this bag permanently? This can't be undone.
+                Delete "{pieceToDelete.name}"? This can't be undone.
               </p>
               <p className="text-stone-500">
-                Piece: <span className="font-semibold text-stone-800">"{pieceToDelete.name}"</span>. Any orders or bookkeeping/donation records tied to it will be kept for tax records.
+                It leaves your bags and the shop. Its orders and its entries in your books stay.
               </p>
             </div>
 
@@ -4009,16 +3782,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <RotateCcw size={20} />
                 <h3 className="font-serif font-bold text-lg text-stone-900">Undo donation</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setBagToUndoDonation(null)}
-                disabled={isUndoingDonation}
-                title="Close"
-                aria-label="Close"
-                className="text-stone-500 hover:text-stone-800 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setBagToUndoDonation(null)} disabled={isUndoingDonation} />
             </div>
 
             <div className="py-4 space-y-3 text-xs text-stone-600">
@@ -4079,13 +3843,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <AlertCircle size={20} />
                 <h3 className="font-serif font-bold text-lg text-stone-900">Delete material</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setMaterialToDelete(null)}
-                className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setMaterialToDelete(null)} />
             </div>
 
             <div className="py-4 space-y-3 text-xs text-stone-600">
@@ -4138,21 +3896,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {details && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <CloseOnEscape close={() => setDetails(null)} busy={isSavingOrderEdit} />
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-[90vh] overflow-y-auto font-sans">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-full overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-stone-900">
                 <Edit3 size={18} className="text-[#7A5D33]" />
-                <h3 className="font-serif font-bold text-lg">
-                  Order #{orderNumberMap.get(String(details.order.id || details.order.orderId)) ?? (details.order.id || details.order.orderId)} details
-                </h3>
+                <div>
+                  <h3 className="font-serif font-bold text-lg">Order details</h3>
+                  <p className="text-[11px] text-stone-500">{nameOf(details.order)}</p>
+                  <p className="text-[11px] text-stone-500" data-testid="order-details-customers-number">{customersNumber(details.order)}</p>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setDetails(null)}
-                className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setDetails(null)} />
             </div>
 
             <form onSubmit={handleSaveOrderEdit} className="py-4 space-y-4 text-xs">
@@ -4202,7 +3956,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     if (updatedOrd && updatedOrd.id) {
                       mergeUpdatedOrder(updatedOrd);
                       fillDetails({ status: updatedOrd.status });
-                      showToast(`Order #${String(updatedOrd.id).slice(-6)} marked picked up.`);
+                      showToast(`${nameOf(updatedOrd)} marked picked up.`);
                     }
                   }}
                 />
@@ -4364,11 +4118,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         Payments
                       </span>
                       <span className="text-[11px] font-bold text-[#7A5D33]">
-                        {liveNorm.paymentStatus === 'paid_in_full'
-                          ? 'Paid in full'
-                          : liveNorm.paymentStatus === 'deposit_paid'
-                          ? 'Deposit paid'
-                          : 'Unpaid'}
+                        {paymentStatusLabel(liveNorm.paymentStatus)}
                       </span>
                     </div>
 
@@ -4380,7 +4130,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         </span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
-                        <span className="block text-[10px] text-stone-500">Total deposit paid</span>
+                        <span className="block text-[10px] text-stone-500">Paid so far</span>
                         <span
                           data-testid="detail-total-deposit-paid"
                           className="font-bold text-emerald-800"
@@ -4428,7 +4178,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Admin-Only Read-Only Activity Log Timeline */}
               <OrderActivityTimeline order={orders.find((o) => isOrder(o, details.order.id)) || details.order} />
 
-              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex justify-end gap-2.5">
+              <div className="sticky -bottom-6 -mb-6 z-20 bg-white pt-3 pb-5 border-t border-stone-200 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setDetails(null)}
@@ -4452,7 +4202,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {/* Manual / Bespoke Order Creation Modal */}
       {isManualOrderModalOpen && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl border border-stone-200 animate-fadeIn max-h-[92vh] overflow-y-auto font-sans">
+          <CloseOnEscape close={() => setIsManualOrderModalOpen(false)} busy={isCreatingManualOrder} />
+          <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-full overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3.5 border-b border-stone-100">
               <div className="flex items-center gap-2.5 text-stone-900">
                 <div className="p-2 rounded-xl bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8]">
@@ -4465,13 +4216,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <p className="text-[11px] text-stone-500">Price a custom bag, then save it as a quote or create the order. To type the price yourself, use the simple order form at the bottom.</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsManualOrderModalOpen(false)}
-                className="text-stone-400 hover:text-stone-600 p-1.5 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setIsManualOrderModalOpen(false)} />
             </div>
 
             {/* Integrated Custom-Item Price Builder inside Manual Order Modal */}
@@ -4481,18 +4226,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 recipes={styles}
                 materials={materials}
                 defaultDepositPercent={Number(appSettings?.depositPercent) || 50}
-                onOrderCreated={(createdOrder) => {
-                  const norm = applyOrderPaymentFields(createdOrder);
-                  setOrders((prev) => [
-                    norm,
-                    ...prev.filter((o) => String(o.id) !== String(norm.id)),
-                  ]);
-                  fetchStudioState();
-                  showToast(`Order #${String(norm.id).slice(-6)} created (${dollars(norm.total)}).`);
-                }}
-                onQuoteSaved={(savedQuote) => {
-                  showToast(`Quote #${String(savedQuote.id).slice(-6)} saved (${dollars(savedQuote.breakdown?.finalTotal)}).`);
-                }}
+                onOrderCreated={sayOrderCreated}
+                onQuoteSaved={sayQuoteSaved}
                 onCloseModal={() => setIsManualOrderModalOpen(false)}
               />
             </div>
@@ -4502,7 +4237,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <span>Simple order form (type the price yourself)</span>
                 <span className="text-[11px] underline">Show or hide</span>
               </summary>
-            <form onSubmit={handleCreateManualOrder} data-testid="simple-order-form" className="py-4 space-y-4 text-xs">
+            <form onSubmit={handleCreateManualOrder} data-testid="simple-order-form" className="pt-4 space-y-4 text-xs">
               {/* Section 1: Customer Contact */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
@@ -4793,7 +4528,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </div>
 
               {/* Action Buttons */}
-              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex items-center justify-end gap-2.5">
+              <div className="sticky -bottom-6 -mb-6 z-20 bg-white pt-3 pb-5 border-t border-stone-200 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsManualOrderModalOpen(false)}
@@ -4830,6 +4565,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <RecordPaymentModal
           key={recordPaymentOrder.id}
           order={recordPaymentOrder}
+          name={nameOf(recordPaymentOrder)}
           onClose={() => setRecordPaymentOrder(null)}
           onPaymentRecorded={(updatedOrder) => {
             if (updatedOrder && updatedOrder.id) {
@@ -4837,7 +4573,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               mergeUpdatedOrder(updatedOrder);
               fetchStudioState();
               showToast(
-                `Payment saved for order #${normalizedUpdated.id}. Paid so far ${dollars(normalizedUpdated.amountPaid)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`
+                `Payment saved. ${nameOf(normalizedUpdated)}: paid so far ${dollars(normalizedUpdated.amountPaid)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`
               );
             }
           }}
@@ -4849,6 +4585,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <SendBalanceLinkModal
           key={balanceLinkOrder.id}
           order={balanceLinkOrder}
+          name={nameOf(balanceLinkOrder)}
           onClose={() => setBalanceLinkOrder(null)}
           onLinkCreated={(updatedOrder) => {
             if (updatedOrder && updatedOrder.id) {
@@ -4882,6 +4619,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <ShippingLabelModal
           key={shippingLabelOrder.id}
           order={shippingLabelOrder}
+          name={nameOf(shippingLabelOrder)}
           onClose={() => setShippingLabelOrder(null)}
         />
       )}
@@ -4891,6 +4629,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <EditOrderModal
           key={editOrderModalTarget.id}
           order={editOrderModalTarget}
+          name={nameOf(editOrderModalTarget)}
           onClose={() => setEditOrderModalTarget(null)}
           onOrderUpdated={(updatedOrder, emailing) => {
             if (updatedOrder && updatedOrder.id) {
@@ -4899,28 +4638,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               fetchStudioState();
               showToast(
                 withEmailNotice(
-                  `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price ${dollars(normalizedUpdated.total)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`,
+                  `${nameOf(normalizedUpdated)} saved. Final price ${dollars(normalizedUpdated.total)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`,
                   emailing,
                   normalizedUpdated
                 )
               );
             }
-          }}
-        />
-      )}
-
-      {/* Resend Order Confirmation Email Modal */}
-      {resendConfirmationOrder && (
-        <ResendConfirmationEmailModal
-          key={resendConfirmationOrder.id}
-          order={resendConfirmationOrder}
-          onClose={() => setResendConfirmationOrder(null)}
-          onResent={(updatedOrder, msg) => {
-            if (updatedOrder && updatedOrder.id) {
-              mergeUpdatedOrder(updatedOrder);
-              fetchStudioState();
-            }
-            showToast(msg);
           }}
         />
       )}

@@ -1,6 +1,8 @@
 import { photoAtWidth } from '../utils/cloudinary';
 import React, { useRef, useState } from 'react';
-import { Camera, X, ImagePlus } from 'lucide-react';
+import { Camera, ImagePlus } from 'lucide-react';
+import CloseButton from './CloseButton';
+import CloseOnEscape from './CloseOnEscape';
 import { formatMeasurements } from '../lib/bagDetails';
 import { usePhotoUpload } from '../lib/usePhotoUpload';
 
@@ -95,19 +97,17 @@ export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-[99995] bg-[#1C1814]/45 flex items-end sm:items-center justify-center sm:p-6" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="quick-add-title">
+    <div className="fixed inset-0 z-[99995] bg-[#1C1814]/45 flex items-end sm:items-center justify-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="quick-add-title">
+      <CloseOnEscape close={onClose} busy={saving} />
       <form
         noValidate
         onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
         data-testid="quick-add-bag-sheet"
-        className="w-full sm:max-w-lg max-h-[94svh] bg-[#FCFAF6] rounded-t-xl sm:rounded-md shadow-2xl flex flex-col"
+        className="w-full sm:max-w-lg max-h-full bg-[#FCFAF6] rounded-t-xl sm:rounded-md shadow-2xl flex flex-col"
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C1814]/10">
           <h2 id="quick-add-title" className="font-serif text-[26px] text-[#1C1814]">Add a bag</h2>
-          <button type="button" onClick={onClose} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-500 cursor-pointer" aria-label="Close">
-            <X size={20} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <div className="px-5 py-5 space-y-5 overflow-y-auto">

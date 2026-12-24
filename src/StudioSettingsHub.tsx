@@ -1,9 +1,11 @@
 import * as React from 'react';
 import { useEffect, useRef, useState } from "react";
 import {
-  Settings, HardDrive, X, RefreshCw, Plus, Trash2, CheckCircle2, Download, Upload, Info, Sliders, ArrowUp, ArrowDown,
+  Settings, HardDrive, RefreshCw, Plus, Trash2, CheckCircle2, Download, Upload, Info, Sliders, ArrowUp, ArrowDown,
   Layers, Check, Eye, Share2, Users, AlertCircle, AlertTriangle, Camera, Heart, Quote
 } from "lucide-react";
+import CloseButton from "./components/CloseButton";
+import CloseOnEscape from "./components/CloseOnEscape";
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "./constants/images";
 import { dollars } from "./lib/money";
 import type { PriceBuilderAddOn, PriceBuilderBagStyle } from "./lib/priceBuilder";
@@ -632,6 +634,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
         }
       `}</style>
       <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-0 sm:p-4">
+        <CloseOnEscape close={close} />
         <div
           data-testid="settings-hub"
           onChangeCapture={goesOn}
@@ -639,13 +642,13 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
             const button = (e.target as Element).closest("button");
             if (button && button !== leaveButton.current) goesOn();
           }}
-          className="w-full max-w-4xl bg-stone-100 rounded-2xl shadow-2xl overflow-hidden flex flex-col hc-modal-container max-h-[92vh]"
+          className="w-full max-w-4xl bg-stone-100 rounded-2xl shadow-2xl overflow-hidden flex flex-col hc-modal-container max-h-full"
         >
 
           {/* Header */}
           <div className="px-6 py-4 bg-white border-b border-stone-200 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-900 flex items-center justify-center border border-amber-500/20">
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-amber-500/10 text-amber-900 flex items-center justify-center border border-amber-500/20">
                 <Settings size={20} className="text-amber-800" />
               </div>
               <div>
@@ -653,14 +656,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                 <p className="text-xs text-stone-500 font-medium">Prices, the home page photo, the About page, custom order steps and backups.</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={close}
-              aria-label="Close settings"
-              className="w-8 h-8 flex items-center justify-center rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 transition-colors cursor-pointer"
-            >
-              <X size={18} />
-            </button>
+            <CloseButton onClick={close} />
           </div>
 
           <div className="flex flex-1 overflow-hidden hc-layout-container">
@@ -1100,7 +1096,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
 
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex items-center gap-2 pb-3 border-b border-stone-100">
-                        <div className="w-7 h-7 rounded-lg bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
+                        <div className="w-7 h-7 shrink-0 rounded-lg bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
                           <Share2 size={15} />
                         </div>
                         <div>
@@ -1683,7 +1679,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                     {/* Add a step */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-stone-900 text-white flex items-center justify-center font-bold text-xs">
+                        <div className="w-7 h-7 shrink-0 rounded-lg bg-stone-900 text-white flex items-center justify-center font-bold text-xs">
                           +
                         </div>
                         <div>
@@ -2272,6 +2268,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
           className="fixed inset-0 z-[100000] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setStepToDelete(null)}
         >
+          <CloseOnEscape close={() => setStepToDelete(null)} />
           <div
             role="dialog"
             aria-modal="true"
@@ -2316,6 +2313,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
           className="fixed inset-0 z-[100000] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setAskAboutExampleSteps(false)}
         >
+          <CloseOnEscape close={() => setAskAboutExampleSteps(false)} />
           <div
             role="dialog"
             aria-modal="true"

@@ -7,6 +7,7 @@
  * already at that point emails nobody.
  */
 import { customerFirstName } from './customerName';
+import { timeInWords } from './dallasDay';
 
 export type StatusEmailKind = 'shipped' | 'pickup';
 
@@ -67,4 +68,18 @@ export function unsentStatusEmail(order: any): StatusEmailKind | null {
   if (!kind || !Array.isArray(order?.emailsSent)) return null;
   const tries = order.emailsSent.filter((entry: any) => entry?.kind === kind);
   return tries.length && tries[tries.length - 1].failed ? kind : null;
+}
+
+/**
+ * What became of the confirmation email, which goes out by itself once an order is paid for. Its "sent" time is set when
+ * it is tried, so one that failed has a time too. One that is still "sending" after a few minutes was cut off.
+ */
+export function confirmationEmailState(order: any, now = Date.now()): { isSent: boolean; words: string } | null {
+  const { confirmationEmailStatus: status, confirmationEmailSentAt: sentAt, confirmationEmailLastAttemptAt } = order || {};
+  if (!status && !sentAt) return null;
+  const triedAt = confirmationEmailLastAttemptAt || sentAt;
+  const again = 'To send it again, use “Email customer” in the order’s menu.';
+  if (status === 'failed') return { isSent: false, words: `Not sent. ${`It failed ${timeInWords(triedAt)}`.trim()}. ${again}` };
+  if (status === 'sending') return { isSent: false, words: now - Date.parse(triedAt) < 5 * 60_000 ? 'Sending' : `It may not have gone out. ${again}` };
+  return { isSent: true, words: `Sent ${timeInWords(sentAt)}`.trim() };
 }

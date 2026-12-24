@@ -4,7 +4,6 @@ import {
   Plus,
   Edit3,
   Trash2,
-  X,
   CheckCircle2,
   AlertCircle,
   ExternalLink,
@@ -12,6 +11,8 @@ import {
   Search,
   Image as ImageIcon,
 } from 'lucide-react';
+import CloseButton from './CloseButton';
+import CloseOnEscape from './CloseOnEscape';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { dayInWords } from '../lib/dallasDay';
 import { getBagSlug, slugifyBagName } from '../lib/shopBag';
@@ -241,11 +242,10 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
 
   const handleOpenAddModal = () => {
     setEditingReview(null);
-    const firstBag = selectableBags[0];
-    setSelectedBagKey(firstBag ? firstBag.key : 'custom');
-    setBagIdInput(firstBag ? firstBag.bagId : '');
-    setBagNameInput(firstBag ? firstBag.bagName : '');
-    setBagSlugInput(firstBag ? firstBag.bagSlug : '');
+    setSelectedBagKey('');
+    setBagIdInput('');
+    setBagNameInput('');
+    setBagSlugInput('');
     setCustomerFirstName('');
     setRating(5);
     setText('');
@@ -677,11 +677,10 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
       {isFormModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setIsFormModalOpen(false)}
         >
+          <CloseOnEscape close={() => setIsFormModalOpen(false)} busy={isSubmitting} />
           <div
-            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans max-h-[92vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans max-h-full overflow-y-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-[#1C1917]">
@@ -690,15 +689,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   {editingReview ? 'Edit review' : 'Add a review'}
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsFormModalOpen(false)}
-                title="Close"
-                aria-label="Close"
-                className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setIsFormModalOpen(false)} />
             </div>
 
             <form onSubmit={handleSaveReview} className="pt-4 space-y-4 text-xs">
@@ -713,6 +704,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   data-testid="review-bag-select"
                   className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl font-medium text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                 >
+                  <option value="" disabled>Choose a bag</option>
                   {selectableBags.map((b) => (
                     <option key={b.key} value={b.key}>
                       {b.bagName}
@@ -888,6 +880,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
           className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setReviewToDelete(null)}
         >
+          <CloseOnEscape close={() => setReviewToDelete(null)} busy={isDeleting} />
           <div
             className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
             onClick={(e) => e.stopPropagation()}
@@ -899,15 +892,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   Delete review
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setReviewToDelete(null)}
-                title="Close"
-                aria-label="Close"
-                className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <CloseButton onClick={() => setReviewToDelete(null)} />
             </div>
 
             <div className="py-4 space-y-2 text-xs text-stone-600">

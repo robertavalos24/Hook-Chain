@@ -3,7 +3,7 @@ import { formatNeededBy, isNeededByTight } from '../lib/neededBy';
 import { orderPlacedDate } from '../lib/studioTodo';
 import { dallasDay, dallasToday, dayInWords, timeInWords } from '../lib/dallasDay';
 import { dollars } from '../lib/money';
-import { withEmailNotice } from '../lib/orderStatusEmail';
+import { confirmationEmailState, withEmailNotice } from '../lib/orderStatusEmail';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -12,7 +12,6 @@ import {
   Copy,
   Check,
   QrCode,
-  X,
   ExternalLink,
   RefreshCw,
   Pencil,
@@ -24,6 +23,7 @@ import {
   MapPin,
   Tag,
 } from 'lucide-react';
+import CloseButton from './CloseButton';
 import CloseOnEscape from './CloseOnEscape';
 import {
   applyOrderPaymentFields,
@@ -40,9 +40,9 @@ import {
 import { customerLabel, customerRealName } from '../lib/customerName';
 import { addFirestorePayment, deleteFirestorePayment, updateFirestoreOrder, updateFirestorePayment } from '../lib/firebase';
 import { deliveryChoices, nameToSave, orderEditForm, orderEditToSave, priceNeedsReason, typedNumber, yarnInWords, type DeliveryChoice, type OrderEditForm } from '../lib/orderEdit';
+import { paymentStatusLabel } from '../lib/orderPaymentStatus';
 import { isDonatedBag } from '../lib/orderStatus';
 import { boardBagName } from '../lib/productionBoard';
-import { bagNameFrom } from '../lib/saleMaterial';
 import { orderDelivery } from '../lib/salePlace';
 import { whyNotSaved, type SaveReply } from '../lib/studioSave';
 import { useNewId } from '../lib/useNewId';
@@ -70,12 +70,6 @@ export function getAdminAuthHeaders(
 function notDone(what: string, reason?: unknown): string {
   if (reason !== undefined) console.error(what, reason);
   return `${what} Check your connection and try again.`;
-}
-
-/** "Order #123 for Ana Ruiz", or just "Order #123" when the order has no name. */
-function orderLine(order: any): string {
-  const name = customerRealName(order);
-  return `Order #${order.id || order.orderId || ''}${name ? ` for ${name}` : ''}`;
 }
 
 export interface OrderTrackingAndPickupControlProps {
@@ -372,6 +366,21 @@ export const OrderTrackingAndPickupControl: React.FC<
   );
 };
 
+/** What became of the confirmation email. Nothing for an order that never had one. */
+function ConfirmationEmailLine({ order, testId, className }: { order: any; testId: string; className: string }) {
+  const email = confirmationEmailState(order);
+  if (!email) return null;
+  return (
+    <div data-testid={testId} className={`flex items-start gap-1.5 text-stone-600 ${className}`}>
+      <Mail size={12} className="mt-0.5 text-[#7A5D33] shrink-0" />
+      <span>
+        Confirmation email:{' '}
+        <strong className={email.isSent ? 'text-emerald-800' : email.words === 'Sending' ? 'text-stone-800' : 'text-rose-700'}>{email.words}</strong>
+      </span>
+    </div>
+  );
+}
+
 interface OrderPaymentSummaryProps {
   order: any;
   onOpenRecordPayment?: (order: any) => void;
@@ -464,44 +473,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
         </span>
       </div>
 
-      {/* Confirmation Email Sent Status Indicator */}
-      {(order?.confirmationEmailStatus || order?.confirmationEmailSentAt) && (
-        <div
-          data-testid="order-confirmation-email-status"
-          className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-stone-600"
-        >
-          <span className="inline-flex items-center gap-1">
-            <Mail size={10} className="text-[#7A5D33] shrink-0" />
-            <span>
-              Confirmation email:{' '}
-              <strong
-                className={
-                  order.confirmationEmailStatus === 'sent'
-                    ? 'text-emerald-800'
-                    : order.confirmationEmailStatus === 'failed'
-                    ? 'text-rose-700'
-                    : 'text-amber-800'
-                }
-              >
-                {order.confirmationEmailStatus === 'sent'
-                  ? 'Sent'
-                  : order.confirmationEmailStatus === 'failed'
-                  ? 'Not sent (it failed)'
-                  : order.confirmationEmailStatus === 'sending'
-                  ? 'Sending'
-                  : order.confirmationEmailSentAt
-                  ? 'Sent'
-                  : 'Not sent yet'}
-              </strong>
-            </span>
-          </span>
-          {order.confirmationEmailSentAt && (
-            <span className="text-stone-400">
-              {timeInWords(order.confirmationEmailSentAt)}
-            </span>
-          )}
-        </div>
-      )}
+      <ConfirmationEmailLine order={order} testId="order-confirmation-email-status" className="text-[10px]" />
 
       {/* Estimate vs Final Price adjustment badge */}
       {hasPriceAdjustment && estimatedPrice !== null && (
@@ -807,7 +779,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
               className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
             >
               <Tag size={11} />
-              <span>Shipping label</span>
+              <span>Print address label</span>
             </button>
           )}
         </div>
@@ -840,12 +812,15 @@ const paymentForm = (payment: OrderPaymentEntry | null, owed = 0): PaymentForm =
 
 interface RecordPaymentModalProps {
   order: any;
+  /** What the studio calls the order, such as "Order #29 for Ana Ruiz" (orderName). */
+  name: string;
   onClose: () => void;
   onPaymentRecorded: (updatedOrder: any) => void;
 }
 
 export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   order,
+  name,
   onClose,
   onPaymentRecorded,
 }) => {
@@ -932,12 +907,10 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
     >
       <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div
         className="bg-white rounded-2xl max-w-md w-full max-h-full overflow-y-auto p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
           <div className="flex items-center gap-2 text-stone-900">
@@ -957,17 +930,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   : 'Record payment'}
               </h3>
               <p className="text-[11px] text-stone-500">
-                {orderLine(order)}
+                {name}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {/* Current Payment Breakdown */}
@@ -1292,12 +1259,15 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
 interface SendBalanceLinkModalProps {
   order: any;
+  /** What the studio calls the order, such as "Order #29 for Ana Ruiz" (orderName). */
+  name: string;
   onClose: () => void;
   onLinkCreated?: (updatedOrder: any) => void;
 }
 
 export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
   order,
+  name,
   onClose,
   onLinkCreated,
 }) => {
@@ -1414,20 +1384,14 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
             </div>
             <div>
               <h3 className="font-serif font-bold text-lg text-stone-900">
-                Square payment link
+                Send balance link
               </h3>
               <p className="text-[11px] text-stone-500">
-                {orderLine(order)}
+                {name}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <div className="py-4 space-y-4 text-xs">
@@ -1483,7 +1447,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="block text-[11px] text-stone-600 font-bold mb-1">
-                  Payment link for order #{orderId}
+                  Payment link
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -1538,7 +1502,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                 <div className="p-4 bg-[#FAF8F5] border border-stone-200 rounded-2xl flex flex-col items-center justify-center space-y-2 animate-fadeIn">
                   <img
                     src={qrDataUrl}
-                    alt={`QR code to pay for order ${orderId}`}
+                    alt="QR code that opens the payment link"
                     className="w-44 h-44 rounded-xl border border-stone-200 bg-white p-2"
                   />
                   <span className="text-[11px] text-stone-600">
@@ -1572,6 +1536,8 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
 
 interface EditOrderModalProps {
   order: any;
+  /** What the studio calls the order, such as "Order #29 for Ana Ruiz" (orderName). */
+  name: string;
   onClose: () => void;
   /** `emailing` is the email this save sends the customer, if it sends one. */
   onOrderUpdated: (updatedOrder: any, emailing?: unknown) => void;
@@ -1597,6 +1563,7 @@ const DEFAULT_EDIT_ADDONS = [
 
 export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   order,
+  name,
   onClose,
   onOrderUpdated,
 }) => {
@@ -1693,14 +1660,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-      onClick={onClose}
+      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
     >
       <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div
         data-testid="edit-order-modal"
-        className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans my-6 max-h-[92vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl max-w-2xl w-full max-h-full overflow-y-auto p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
       >
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
           <div className="flex items-center gap-2.5 text-stone-900">
@@ -1712,17 +1677,11 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 Edit order
               </h3>
               <p className="text-[11px] text-stone-500">
-                {orderLine(order)}
+                {name}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <form onSubmit={handleSaveOrder} className="space-y-4 pt-4 text-xs">
@@ -1997,7 +1956,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               <div className="flex justify-between">
                 <span className="text-stone-600">New payment status</span>
                 <span className="font-bold text-[#7A5D33]">
-                  {previewStatus}
+                  {paymentStatusLabel(previewStatus)}
                 </span>
               </div>
 
@@ -2096,42 +2055,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
           </div>
 
-          {/* Confirmation Email Audit Status in Order Details */}
-          <div
-            data-testid="edit-order-confirmation-email-box"
-            className="p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs"
-          >
-            <div className="flex items-center gap-2">
-              <Mail size={14} className="text-[#7A5D33]" />
-              <span className="text-stone-700">
-                Confirmation email:{' '}
-                <strong
-                  className={
-                    order.confirmationEmailStatus === 'sent'
-                      ? 'text-emerald-800'
-                      : order.confirmationEmailStatus === 'failed'
-                      ? 'text-rose-700'
-                      : 'text-stone-800'
-                  }
-                >
-                  {order.confirmationEmailStatus === 'sent'
-                    ? 'Sent'
-                    : order.confirmationEmailStatus === 'failed'
-                    ? 'Not sent (it failed). You can send it again from the order’s menu.'
-                    : order.confirmationEmailStatus === 'sending'
-                    ? 'Sending'
-                    : order.confirmationEmailSentAt
-                    ? 'Sent'
-                    : 'Not sent yet'}
-                </strong>
-              </span>
-            </div>
-            {order.confirmationEmailSentAt && (
-              <span className="text-[11px] text-stone-500">
-                Sent {timeInWords(order.confirmationEmailSentAt)}
-              </span>
-            )}
-          </div>
+          <ConfirmationEmailLine order={order} testId="edit-order-confirmation-email-box" className="p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 text-xs" />
 
           {/* 5. Order Activity Log & Customer Messages */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -2177,182 +2101,3 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     </div>
   );
 };
-
-interface ResendConfirmationEmailModalProps {
-  order: any;
-  onClose: () => void;
-  onResent?: (updatedOrder: any, message: string) => void;
-}
-
-export const ResendConfirmationEmailModal: React.FC<
-  ResendConfirmationEmailModalProps
-> = ({ order, onClose, onResent }) => {
-  const [isSending, setIsSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const orderId = String(order.id || order.orderId || '');
-  const recipientEmail = String(
-    order.customerEmail ||
-      (String(order.customerContact || '').includes('@')
-        ? order.customerContact
-        : '')
-  ).trim();
-  const bagLabel = bagNameFrom(order, ['bagName', 'recipeName', 'model'], 'this order');
-
-  const handleConfirmResend = async () => {
-    if (!orderId) return;
-    if (!recipientEmail || !recipientEmail.includes('@')) {
-      setError("This order has no email address for the customer. Add one under Edit order first.");
-      return;
-    }
-
-    setIsSending(true);
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/orders/${encodeURIComponent(orderId)}/resend-confirmation`,
-        {
-          method: 'POST',
-          headers: getAdminAuthHeaders(),
-          body: JSON.stringify({ actor: 'Studio Admin' }),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || data.reason || `status ${res.status}`);
-      }
-
-      const updatedOrder = data.order
-        ? applyOrderPaymentFields(data.order)
-        : applyOrderPaymentFields({
-            ...order,
-            confirmationEmailSentAt:
-              data.confirmationEmailSentAt || new Date().toISOString(),
-            confirmationEmailStatus: data.confirmationEmailStatus || 'sent',
-          });
-
-      if (onResent) {
-        onResent(
-          updatedOrder,
-          `Confirmation email sent again to ${recipientEmail}.`
-        );
-      }
-      onClose();
-    } catch (err: any) {
-      setError(notDone("The confirmation email wasn't sent.", err));
-    } finally {
-      setIsSending(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-      onClick={onClose}
-    >
-      <CloseOnEscape close={onClose} busy={isSending} />
-      <div
-        data-testid="resend-confirmation-modal"
-        className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-          <div className="flex items-center gap-2 text-[#1C1917]">
-            <div className="p-2 rounded-xl bg-teal-50 text-[#7A5D33] border border-teal-100">
-              <Mail size={18} />
-            </div>
-            <div>
-              <h3 className="font-serif font-bold text-lg text-[#1C1917]">
-                Resend confirmation
-              </h3>
-              <p className="text-[11px] text-stone-500">
-                {orderLine(order)}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSending}
-            className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="py-4 space-y-3 text-xs text-stone-700">
-          <p className="text-sm font-medium text-[#1C1917]">
-            {recipientEmail ? (
-              <>
-                Send the order confirmation for <strong>{bagLabel}</strong> again to{' '}
-                <span className="font-semibold text-[#7A5D33]">{recipientEmail}</span>?
-              </>
-            ) : (
-              <>This order has no email address for the customer. Add one under Edit order first.</>
-            )}
-          </p>
-
-          {order.confirmationEmailSentAt && (
-            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-stone-200 text-[11px] text-stone-600">
-              <div>
-                Last time:{' '}
-                <strong className="text-stone-900">
-                  {order.confirmationEmailStatus === 'failed'
-                    ? 'not sent (it failed)'
-                    : order.confirmationEmailStatus === 'sending'
-                    ? 'sending'
-                    : 'sent'}
-                </strong>
-              </div>
-              <div>{timeInWords(order.confirmationEmailSentAt)}</div>
-            </div>
-          )}
-
-          <p className="text-stone-500">
-            It is added to the order&apos;s activity list, with the time and
-            who it went to.
-          </p>
-
-          {error && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
-              {error}
-            </div>
-          )}
-        </div>
-
-        <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSending}
-            className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            data-testid="confirm-resend-email-btn"
-            onClick={handleConfirmResend}
-            disabled={isSending || !recipientEmail}
-            className="px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5 text-xs"
-          >
-            {isSending ? (
-              <>
-                <RefreshCw size={13} className="animate-spin" />
-                <span>Sending…</span>
-              </>
-            ) : (
-              <>
-                <Mail size={13} />
-                <span>Resend confirmation</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-
-

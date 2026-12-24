@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Printer, X } from 'lucide-react';
+import { Printer } from 'lucide-react';
+import CloseButton from './CloseButton';
+import CloseOnEscape from './CloseOnEscape';
 
 /**
  * A printable card for the market table: logo, a QR code that opens the shop,
@@ -102,12 +104,11 @@ export default function MarketQrCard({ isOpen, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="qr-card-title" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 max-h-[92dvh] overflow-y-auto">
+      <CloseOnEscape close={onClose} />
+      <div className="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 max-h-full overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 id="qr-card-title" className="font-serif text-xl text-stone-900">Market QR card</h3>
-          <button type="button" onClick={onClose} className="w-10 h-10 rounded-full border border-stone-200 flex items-center justify-center hover:bg-stone-100" aria-label="Close">
-            <X size={16} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <fieldset>

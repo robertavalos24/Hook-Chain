@@ -11,10 +11,10 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BookkeepingLedger } from "../src/components/BookkeepingLedger";
 import { computeMoneyDashboardMetrics } from "../src/components/MoneyDashboard";
-import { EditOrderModal, OrderPaymentSummary, RecordPaymentModal, ResendConfirmationEmailModal } from "../src/components/OrderPaymentActions";
+import { EditOrderModal, OrderPaymentSummary, RecordPaymentModal } from "../src/components/OrderPaymentActions";
 import { buildPrintableOrderInvoiceData } from "../src/components/PrintableOrderInvoiceModal";
 import ReadyMadeBagCard from "../src/components/ReadyMadeBagCard";
-import { dallasDay, dallasToday, dayAfter, dayInWords, dayOf, daysSince, momentOf, placedTime, timeInWords } from "../src/lib/dallasDay";
+import { dallasDay, dallasToday, dayAfter, dayInWords, dayOf, daysAgo, daysSince, momentOf, placedTime, timeInWords } from "../src/lib/dallasDay";
 import { buildCustomers, buildMonthReport, monthKey, reportMonths } from "../src/lib/studioReports";
 import { donateBag } from "../server/bagCounts";
 import { bookEntries } from "../server/books";
@@ -68,6 +68,7 @@ function theDay() {
   // Yesterday evening is a day ago, even when it's only a few hours.
   assert.deepStrictEqual(at("2026-12-23T06:30:00.000Z", () => ["2026-12-23", "2026-12-22", "2026-11-23", "2026-10-31", "2026-12-24", ""].map(daysSince)), [0, 1, 30, 53, 0, 0]);
   assert.deepStrictEqual(at(EVENING, () => ["2026-12-22", "2026-12-21"].map(daysSince)), [0, 1], "today stays today until midnight");
+  assert.deepStrictEqual(at(EVENING, () => ["2026-12-22", "2026-12-21", "2026-12-20", "2026-11-22", ""].map(daysAgo)), ["today", "yesterday", "2 days ago", "30 days ago", ""]);
 
   // An order or an entry: the day typed for it counts before the day it was put down.
   assert.deepStrictEqual([dayOf({ createdAt: EVENING }), dayOf({ date: "2026-12-20", createdAt: EVENING }), dayOf({ date: EVENING }), dayOf({ date: "", createdAt: EVENING }), dayOf({ id: NUMBER }), dayOf({}), dayOf(null)], ["2026-12-22", "2026-12-20", "2026-12-22", "2026-12-22", "2026-12-22", "", ""]);
@@ -152,10 +153,8 @@ function onAnOrder() {
   assert.ok(paying.includes("Dec 22, 2026") && paying.includes("Dec 23, 2026") && paying.includes("by Studio Admin on Dec 22, 2026"), paying);
   for (const shown of [words(list), paying]) assert.ok(!/\d{4}-\d\d-\d\d/.test(shown), `no day is written like a file name: ${shown}`);
 
-  for (const [name, part, props] of [["Edit order", EditOrderModal, { order: one, onClose: nothing, onOrderUpdated: nothing, recipes: [], materials: [] }], ["Send again", ResendConfirmationEmailModal, { order: one, onClose: nothing }]] as const) {
-    const shown = words(render(part, props));
-    assert.ok(sentAt.test(shown) && !shown.includes("UTC"), `${name}: ${shown}`);
-  }
+  const editing = words(render(EditOrderModal, { order: one, onClose: nothing, onOrderUpdated: nothing, recipes: [], materials: [] }));
+  assert.ok(sentAt.test(editing) && !editing.includes("UTC"), editing);
 }
 
 function onABag() {

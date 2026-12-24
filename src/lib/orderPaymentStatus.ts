@@ -10,6 +10,10 @@ import { boardColumnFor } from './productionBoard';
 
 export type PaymentState = 'unpaid' | 'deposit_paid' | 'paid_in_full';
 
+/** How the studio reads how far the money is. */
+export const paymentStatusLabel = (paid: PaymentState | string): string =>
+  paid === 'paid_in_full' ? 'Paid in full' : paid === 'deposit_paid' ? 'Deposit paid' : 'Unpaid';
+
 /** The statuses a part payment may rename. "Reserved" is not one: a deposit leaves a reserved bag reserved. */
 const NEW_WITH_DEPOSIT = new Set(['placed', 'pending_payment', 'unpaid', 'paid in full', 'deposit paid']);
 

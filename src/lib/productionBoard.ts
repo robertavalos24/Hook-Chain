@@ -11,6 +11,7 @@ import { shortDollars } from './money';
 import { bagColour, bagNameFrom, cleanBagName, orderMaterial } from './saleMaterial';
 import { howSold, orderDelivery, readyMadePayLink, tookItHome, unnamedBag, unpaidPayLink } from './salePlace';
 import { customerLabel } from './customerName';
+import { displayOrderNumber } from './orderNumber';
 import { isHeldOwing } from './heldBags';
 
 export type BoardColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
@@ -226,14 +227,20 @@ export function shownInDone<T>(orders: T[], showAll: boolean, query: string): T[
   return showAll || String(query || '').trim() ? orders : orders.slice(0, DONE_SHOWN);
 }
 
-/** Orders and the board find an order by the same things: its number, the customer, the bag, and how it was sold. */
-export function matchesOrderSearch(order: any, query: string, bagName: string): boolean {
+/**
+ * Orders, the board and the studio's search find an order by the same things: its number, the customer, the bag, and how
+ * it was sold. `number` is the one on its row ("#29"); the one in the customer's emails ("#AB12C") finds it too.
+ */
+export function matchesOrderSearch(order: any, query: string, bagName: string, number?: number): boolean {
   const q = String(query || '').trim().toLowerCase();
-  if (!q) return true;
-  return [
-    order?.id, order?.orderId,
-    order?.customerName, customerLabel(order), order?.customerEmail, order?.customerContact,
+  const typed = q.replace(/^#/, '');
+  if (!typed || typed === String(number)) return true;
+  // The long number in the records holds almost any two or three digits, so it takes a good part of it to mean this order.
+  const numbers = typed.length > 3 ? [order?.id, order?.orderId, displayOrderNumber(order || {})] : [];
+  const words = q === typed ? [
+    order?.customerName, customerLabel(order), order?.customerEmail, order?.customerContact, order?.customerPhone,
     bagName, order?.recipeName, order?.model, order?.bagName, order?.yarnColorName,
     howSold(order)
-  ].some((value) => String(value || '').toLowerCase().includes(q));
+  ] : [];
+  return [...numbers, ...words].some((value) => String(value || '').toLowerCase().includes(typed));
 }

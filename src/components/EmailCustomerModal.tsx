@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
+import CloseButton from './CloseButton';
 import CloseOnEscape from './CloseOnEscape';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { customerRealName } from '../lib/customerName';
@@ -113,17 +114,15 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
   const to = preview?.to || String(order.customerEmail || '');
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="email-modal-title" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="email-modal-title">
       <CloseOnEscape close={onClose} busy={sending} />
-      <div className="bg-[#FCFAF6] w-full max-w-5xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden" data-testid="email-modal">
+      <div className="bg-[#FCFAF6] w-full max-w-5xl rounded-t-2xl sm:rounded-2xl max-h-full flex flex-col overflow-hidden" data-testid="email-modal">
         <div className="px-5 sm:px-6 py-4 border-b border-stone-200 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 id="email-modal-title" className="font-serif text-xl text-stone-900">Email {customerName || customerRealName(order) || 'this customer'}</h3>
             <p className="text-[13px] text-stone-600 truncate">{to ? `To ${to}` : 'This order has no email address yet.'}</p>
           </div>
-          <button type="button" onClick={onClose} className="w-10 h-10 rounded-full border border-stone-200 flex items-center justify-center hover:bg-stone-100 shrink-0" aria-label="Close">
-            <X size={16} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

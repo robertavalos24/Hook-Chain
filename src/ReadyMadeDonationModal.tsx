@@ -1,6 +1,7 @@
 import { photoAtWidth } from './utils/cloudinary';
 import React, { useState } from 'react';
-import { X, Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-react';
+import { Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-react';
+import CloseButton from "./components/CloseButton";
 import CloseOnEscape from "./components/CloseOnEscape";
 import { bagSummary } from './lib/bagShape';
 import { dollars } from './lib/money';
@@ -44,7 +45,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
   onDonate
 }) => {
   const id = useNewId('bk');
-  const [selectedPreset, setSelectedPreset] = useState<string>('rc_dallas');
+  const [selectedPreset, setSelectedPreset] = useState<string>('');
   const [customEventName, setCustomEventName] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -56,9 +57,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
   const retailUnitPrice = Number(bag.retailPrice ?? bag.price ?? bag.salePrice ?? 0);
   const totalDonationValue = retailUnitPrice * quantity;
 
-  const currentEventTitle = selectedPreset === 'custom'
-    ? (customEventName.trim() || 'General Community Donation')
-    : (CHARITY_PRESETS.find(p => p.id === selectedPreset)?.name || 'General Donation');
+  const goesTo = selectedPreset === 'custom' ? customEventName.trim() : CHARITY_PRESETS.find((p) => p.id === selectedPreset)?.name;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,8 +73,8 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
       return;
     }
 
-    if (selectedPreset === 'custom' && !customEventName.trim()) {
-      setErrorMessage('Type the name of the group or event.');
+    if (!goesTo) {
+      setErrorMessage(selectedPreset ? 'Type the name of the group or event.' : "Pick who it's going to.");
       return;
     }
 
@@ -85,7 +84,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
       id,
       itemId: bag.id,
       itemName: bag.name,
-      eventName: currentEventTitle,
+      eventName: goesTo,
       quantity,
       amount: totalDonationValue
     });
@@ -106,13 +105,13 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
     >
       <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div 
-        className="w-full max-w-xl bg-[#FAF8F5] text-[#1C1917] rounded-3xl border border-stone-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-xl bg-[#FAF8F5] text-[#1C1917] rounded-3xl border border-stone-200 shadow-2xl overflow-hidden flex flex-col max-h-full"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="px-6 py-5 border-b border-stone-200/80 bg-white/70 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center text-amber-700">
+            <div className="w-9 h-9 shrink-0 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center text-amber-700">
               <Gift size={18} />
             </div>
             <div>
@@ -126,26 +125,11 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            disabled={isSubmitting}
-            aria-label="Close"
-            title="Close"
-            className="p-2 text-stone-400 hover:text-stone-700 hover:bg-stone-100 rounded-xl transition-colors disabled:opacity-50"
-          >
-            <X size={18} />
-          </button>
+          <CloseButton onClick={onClose} disabled={isSubmitting} />
         </div>
 
         {/* Scrollable Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-6 overflow-y-auto flex-1 font-sans">
-          {errorMessage && (
-            <div role="alert" className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2.5">
-              <AlertCircle size={16} className="shrink-0 text-rose-600" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
           {/* Bag Preview Card */}
           <div className="p-4 rounded-2xl bg-white border border-stone-200 flex items-center gap-4">
             <div className="w-16 h-16 rounded-xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
@@ -177,16 +161,17 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
 
           {/* Select Charity / Event */}
           <div className="space-y-3">
-            <label className="block text-xs font-bold text-stone-600">
+            <span className="block text-xs font-bold text-stone-600">
               Who it's going to
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            </span>
+            <div role="group" aria-label="Who it's going to" className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {CHARITY_PRESETS.map((preset) => {
                 const isSelected = selectedPreset === preset.id;
                 return (
                   <button
                     key={preset.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedPreset(preset.id)}
                     className={`text-left p-3 rounded-xl border text-xs transition-all flex flex-col justify-between min-h-[64px] ${
                       isSelected
@@ -239,6 +224,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
               <div className="flex items-center border border-stone-200 bg-white rounded-xl overflow-hidden shadow-xs">
                 <button
                   type="button"
+                  aria-label="One fewer"
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
                   disabled={quantity <= 1}
                   className="w-10 h-10 flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed text-base transition-colors"
@@ -250,6 +236,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                 </span>
                 <button
                   type="button"
+                  aria-label="One more"
                   onClick={() => setQuantity(Math.min(maxAvailable, quantity + 1))}
                   disabled={!isOutOfStock && quantity >= maxAvailable}
                   className="w-10 h-10 flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed text-base transition-colors"
@@ -275,6 +262,13 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
               {isOutOfStock ? 'This adds' : 'This takes the bag out of stock, adds'} a $0 order marked <strong>&ldquo;Donated&rdquo;</strong>, and adds its value to your books as a donation.
             </p>
           </div>
+
+          {errorMessage && (
+            <div role="alert" className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2.5">
+              <AlertCircle size={16} className="shrink-0 text-rose-600" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="pt-2 flex items-center justify-end gap-3 border-t border-stone-200">

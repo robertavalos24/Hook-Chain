@@ -6,6 +6,7 @@
  * Nothing leaves this computer. Run after `npm run build`:  npm run test:square-payments
  */
 import assert from "assert";
+import { displayOrderNumber } from "../src/lib/orderNumber";
 import { squareAppNote } from "../src/lib/registerSale";
 import { shopsOwnNote } from "../src/lib/squareNotes";
 import { orderChannel } from "../src/lib/studioReports";
@@ -273,7 +274,20 @@ async function run() {
   await tell({ seed: SHOP });
   const again = (await link()).body.orderId;
   assert.strictEqual((await ask("POST", `/api/orders/${again}/balance-link`, {})).status, 200);
-  assert.strictEqual((await asked()).body.order.line_items[0].name, `Remaining Balance — ${BOTH} (#${again.slice(-6)})`);
+  const number = displayOrderNumber({ id: again });
+  assert.ok(/^[A-Z0-9]{4,8}$/.test(number), number);
+  assert.strictEqual((await asked()).body.order.line_items[0].name, `Remaining Balance — ${BOTH} (#${number})`, "the customer reads the order number of their emails and their order page");
+
+  // A quote that becomes an order gets a link for its deposit. Pressed again, it is the same order with the same link.
+  const QUOTE = { id: "q1", customerName: "Ana Ruiz", customerEmail: ANA, status: "accepted", styleId: "s1", styleName: "Ella B", yarnColorName: "Sand", breakdown: { basePrice: 120, addOns: [], finalTotal: 120, depositDue: 60 }, createdAt: ago(2) };
+  await tell({ seed: { ...SHOP, "quotes/q1": QUOTE } });
+  const become = () => ask("POST", "/api/quotes/q1/convert-to-order", { depositDue: 60 });
+  const { order: ordered, depositLinkUrl } = (await become()).body;
+  const forDeposit = await asked();
+  assert.deepStrictEqual(forDeposit.body.order.line_items.map((line: any) => [line.name, line.base_price_money.amount]), [[`Commission Deposit — Ella B (#${displayOrderNumber(ordered)})`, 6000]]);
+  assert.ok(depositLinkUrl.startsWith("https://square.example/") && ordered.balancePaymentLinkUrl === depositLinkUrl, depositLinkUrl);
+  const pressedAgain = (await become()).body;
+  assert.deepStrictEqual([pressedAgain.order.id, pressedAgain.depositLinkUrl, (await asked()).made], [ordered.id, depositLinkUrl, forDeposit.made], "no second order, and no second link");
 
   // A link for the rest of a custom order is still added to that order.
   await tell({ seed: { ...SHOP, "orders/comm_1": { id: "comm_1", bagName: "Chelsea", total: 200, payments: [{ id: "p1", amount: 100, method: "square", type: "deposit" }], status: "Ready", customerEmail: ANA, confirmationEmailSentAt: "2026-12-01T10:00:00.000Z" } } });
@@ -752,6 +766,19 @@ async function run() {
   };
   assert.deepStrictEqual(await resend(1), [400, "This email is on its way right now. Look again in a few minutes.", 0]);
   assert.deepStrictEqual(await resend(5), [200, undefined, 1]);
+  // ---- A receipt that didn't go out counts as sent once the studio sends it from its email window ----
+  const sentByHand = async (earlier: any, kind = "confirmation") => {
+    const order = { id: "comm_1", bagName: "Chelsea", total: 200, payments: [], status: "Placed", customerEmail: ANA, ...earlier };
+    await tell({ seed: { ...SHOP, "orders/comm_1": order } });
+    const { status } = await ask("POST", "/api/orders/comm_1/studio-email", { kind });
+    const kept = await saved("orders/comm_1");
+    return [status, (await mailTo(ANA)).length, kept.confirmationEmailStatus, kept.confirmationEmailError, kept.confirmationEmailSentAt && kept.confirmationEmailSentAt > minutes(1)];
+  };
+  const FAILED = { confirmationEmailStatus: "failed", confirmationEmailError: "no connection", confirmationEmailSentAt: minutes(60) };
+  assert.deepStrictEqual(await sentByHand(FAILED), [200, 1, "sent", null, true]);
+  assert.deepStrictEqual(await sentByHand(FAILED, "care"), [200, 1, "failed", "no connection", false], "how to care for the bag is no receipt");
+  // The one that goes out by itself when the order is paid isn't used up by a receipt sent before.
+  assert.deepStrictEqual(await sentByHand({}), [200, 1, undefined, undefined, undefined]);
   // The studio deletes the order while its email is on the way: it doesn't come back
   await tell({ seed: { ...SHOP, "orders/comm_1": OWED } });
   await tell({ hang: "outside" });

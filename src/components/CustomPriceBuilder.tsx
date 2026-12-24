@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Calculator,
   Check,
@@ -9,7 +9,6 @@ import {
   Tag,
   Trash2,
   AlertCircle,
-  CheckCircle2,
   Layers,
   DollarSign,
   Search,
@@ -29,7 +28,10 @@ import {
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { readAnswer } from '../lib/studioSave';
 import { dollars } from '../lib/money';
-import { auth, db, onAuthStateChanged } from '../lib/firebase';
+import { matchesQuoteSearch, quoteNumber } from '../lib/quotes';
+import { customerRealName } from '../lib/customerName';
+import { orderName, orderNumbers } from '../lib/orderRows';
+import { auth, db, onAuthStateChanged, triggerAdminDataRefresh } from '../lib/firebase';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 
 interface CustomPriceBuilderProps {
@@ -37,6 +39,7 @@ interface CustomPriceBuilderProps {
   recipes?: any[];
   materials?: any[];
   defaultDepositPercent?: number;
+  /** The page says that it was created or saved, and which one it is. */
   onOrderCreated?: (createdOrder: any) => void;
   onQuoteSaved?: (savedQuote: StudioQuote) => void;
   onCloseModal?: () => void;
@@ -64,11 +67,7 @@ const hoursText = (hours: unknown) => {
 /** A stored make-time line, shown as two short sentences instead of one joined by a dot. */
 const plainMakeTime = (label?: string | null) => String(label || '').replace(/\s*\u00B7\s*/g, '. ');
 
-/** The customer's name on a quote, or nothing when the quote was saved without one (the shop stores a stand-in then). */
-const quoteCustomerName = (name?: string | null) => {
-  const typed = String(name || '').trim();
-  return !typed || typed === 'Atelier Patron' ? '' : typed;
-};
+const newNumbers = () => ({ order: `hc_order_${Date.now()}`, quote: `hc_quote_${Date.now()}`, payment: `pay_${Date.now()}` });
 
 export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
   mode = 'standalone',
@@ -128,7 +127,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
   // UI feedback
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  // What is put together here keeps its number until it is saved. When the answer gets lost, the next press sends the same one.
+  const [numbers, setNumbers] = useState(newNumbers);
 
   // Load config from API + live Firestore listener on settings/priceBuilder
   useEffect(() => {
@@ -448,7 +448,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
     setErrorMsg(null);
     try {
       const nowIso = new Date().toISOString();
-      const orderId = `hc_order_${Date.now()}`;
+      const orderId = numbers.order;
       const rawPaid = initialPaymentPaidInput.trim();
       const initialPaidAmount =
         rawPaid !== '' && Number.isFinite(Number(rawPaid)) && Number(rawPaid) > 0
@@ -459,7 +459,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         initialPaidAmount > 0
           ? [
               {
-                id: `pay_${Date.now()}`,
+                id: numbers.payment,
                 amount: initialPaidAmount,
                 date: nowIso,
                 method: initialPaymentMethod || 'cash',
@@ -555,14 +555,9 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         return;
       }
 
-      const savedOrder = answer.body.order || orderPayload;
-      setToastMsg(
-        `Order #${String(savedOrder.id).slice(-6)} created for ${orderPayload.customerName}. Total ${dollars(breakdown.finalTotal)}, estimated ship time ${estimatedShipTime || '1-2 weeks'}.`
-      );
-      if (onOrderCreated) onOrderCreated(savedOrder);
-      if (onCloseModal) {
-        setTimeout(() => onCloseModal(), 400);
-      }
+      setNumbers(newNumbers());
+      if (onOrderCreated) onOrderCreated(answer.body.order || orderPayload);
+      if (onCloseModal) onCloseModal();
     } catch (err: any) {
       setErrorMsg("The order wasn't created. Check your connection and try again.");
     } finally {
@@ -576,6 +571,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
     setErrorMsg(null);
     try {
       const quotePayload = {
+        id: numbers.quote,
         orderType: 'Custom' as const,
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
@@ -614,11 +610,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         return;
       }
 
-      setToastMsg(
-        `Quote #${String(savedQuote.id || '').slice(-6)} saved as ${quoteInitialStatus}${
-          quotePayload.customerName ? ` for ${quotePayload.customerName}` : ''
-        }. Total ${dollars(breakdown.finalTotal)}.`
-      );
+      setNumbers(newNumbers());
+      triggerAdminDataRefresh();
       if (onQuoteSaved) onQuoteSaved(savedQuote);
     } catch (err: any) {
       setErrorMsg("The quote wasn't saved. Check your connection and try again.");
@@ -1368,7 +1361,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             </div>
 
             {/* Action Buttons */}
-            <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs pt-3 pb-2 border-t border-[#E7E5E4] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className={`sticky ${mode === 'manual-order' ? '-bottom-6' : 'bottom-0'} z-20 bg-white pt-3 pb-4 border-t border-[#E7E5E4] grid grid-cols-1 sm:grid-cols-2 gap-2.5`}>
               {errorMsg && (
                 <div
                   role="alert"
@@ -1377,26 +1370,6 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 >
                   <AlertCircle size={16} className="shrink-0 text-red-600" />
                   <span>{errorMsg}</span>
-                </div>
-              )}
-
-              {toastMsg && (
-                <div
-                  role="status"
-                  data-testid="builder-message"
-                  className="sm:col-span-2 p-3 rounded-xl bg-[#F0FDF4] border border-emerald-300 text-emerald-900 text-xs flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-                    <span>{toastMsg}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setToastMsg(null)}
-                    className="text-[11px] underline text-emerald-800 cursor-pointer"
-                  >
-                    Dismiss
-                  </button>
                 </div>
               )}
 
@@ -1430,17 +1403,23 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 };
 
 interface QuotesManagerPanelProps {
+  /** The studio's orders: a quote that became one shows which. */
+  orders: any[];
+  onOpenOrder?: (order: any) => void;
   quotes?: StudioQuote[];
   onRefreshQuotes?: () => void;
   onOrderConverted?: (order: any) => void;
 }
 
 export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
+  orders,
+  onOpenOrder,
   quotes: externalQuotes,
   onRefreshQuotes,
   onOrderConverted,
 }) => {
   const [quotes, setQuotes] = useState<StudioQuote[]>(externalQuotes || []);
+  const [loaded, setLoaded] = useState<'not yet' | 'yes' | 'failed'>('not yet');
   const [statusFilter, setStatusFilter] = useState<'all' | QuoteStatus>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -1455,19 +1434,27 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
   const [deleteAskId, setDeleteAskId] = useState<string | null>(null);
   const [depositLinkCopy, setDepositLinkCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
 
+  // The button that was pressed can be far down the list, and what came of it is said at the top.
+  const messageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (feedbackBanner) messageRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [feedbackBanner]);
+
   const QUOTES_PAGE_SIZE = 25;
 
   const fetchQuotes = async () => {
-    try {
-      const res = await fetch('/api/quotes', {
-        headers: getAdminAuthHeaders(),
-      });
-      const data = await res.json();
-      if (Array.isArray(data?.quotes)) {
-        setQuotes(data.quotes);
-      }
-    } catch (_) {}
+    const answer = await readAnswer(fetch('/api/quotes', { headers: getAdminAuthHeaders() }));
+    if (answer.ok && Array.isArray(answer.body.quotes)) {
+      setQuotes(answer.body.quotes);
+      setLoaded('yes');
+    } else setLoaded((now) => (now === 'yes' ? now : 'failed'));
   };
+
+  // One that was just saved above is on the list too
+  useEffect(() => {
+    window.addEventListener('hc-admin-data-refresh', fetchQuotes);
+    return () => window.removeEventListener('hc-admin-data-refresh', fetchQuotes);
+  }, []);
 
   useEffect(() => {
     fetchQuotes();
@@ -1492,6 +1479,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
               );
               if (list.length > 0) {
                 setQuotes(list);
+                setLoaded('yes');
               }
             } catch (err) {
               console.warn('Quotes list could not be read:', err);
@@ -1532,28 +1520,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
       if (statusFilter !== 'all' && normalizedStatus !== statusFilter && q.status !== statusFilter) {
         return false;
       }
-      if (searchQuery.trim()) {
-        const term = searchQuery.toLowerCase().trim();
-        const matchCustomer = String(q.customerName || '').toLowerCase().includes(term);
-        const matchEmail = String(q.customerEmail || '').toLowerCase().includes(term);
-        const matchPhone = String(q.customerPhone || '').toLowerCase().includes(term);
-        const matchStyle = String(q.styleName || '').toLowerCase().includes(term);
-        const matchYarn = String(q.yarnDisplayLabel || q.yarnColorName || '').toLowerCase().includes(term);
-        const matchNotes = String(q.notes || '').toLowerCase().includes(term);
-        const matchId = String(q.id || '').toLowerCase().includes(term);
-        if (
-          !matchCustomer &&
-          !matchEmail &&
-          !matchPhone &&
-          !matchStyle &&
-          !matchYarn &&
-          !matchNotes &&
-          !matchId
-        ) {
-          return false;
-        }
-      }
-      return true;
+      return matchesQuoteSearch(q, searchQuery);
     });
   }, [quotes, statusFilter, searchQuery]);
 
@@ -1565,6 +1532,9 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
   }, [filteredQuotes, safeQuotePage]);
 
   const hasActiveQuoteFilters = statusFilter !== 'all' || searchQuery.trim() !== '';
+
+  const ordersById = useMemo(() => new Map(orders.map((order) => [String(order.id || order.orderId), order])), [orders]);
+  const numbers = useMemo(() => orderNumbers(orders), [orders]);
 
   const NOT_SAVED_HINT = 'Check your connection and try again.';
   const sayProblem = (message: string) => setFeedbackBanner({ tone: 'error', message });
@@ -1606,7 +1576,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           type: 'quote',
-          recipient: quote.customerEmail || quoteCustomerName(quote.customerName) || 'Customer',
+          recipient: quote.customerEmail || customerRealName(quote) || 'Customer',
           subject: `Custom order quote (${quote.styleName || 'Custom bag'}, $${Number(
             quote.breakdown?.finalTotal || 0
           ).toFixed(2)})`,
@@ -1646,8 +1616,10 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
     const depositLinkUrl = answer.body.depositLinkUrl;
     setFeedbackBanner({
       tone: 'ok',
-      message: `Quote #${quote.id.slice(-6).toUpperCase()} turned into order #${String(order.id).slice(-6)}.${
-        depositLinkUrl ? ' Send the deposit link below to your customer. No email was sent.' : ''
+      message: `Quote ${quoteNumber(quote)} is now ${orderName(order, orders)}. ${
+        depositLinkUrl
+          ? 'Send the deposit link below to your customer. No email was sent.'
+          : "Square didn't make a deposit link. To try again, use “Send balance link” in the order's menu."
       }`,
       depositLinkUrl,
       orderId: order.id,
@@ -1784,10 +1756,11 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
       {feedbackBanner && (
         <div
+          ref={messageRef}
           role={feedbackBanner.tone === 'error' ? 'alert' : 'status'}
           data-testid="quotes-message"
           data-tone={feedbackBanner.tone}
-          className={`p-4 rounded-xl border text-xs space-y-2 ${
+          className={`p-4 rounded-xl border text-xs space-y-2 scroll-my-24 ${
             feedbackBanner.tone === 'error'
               ? 'bg-red-50 border-red-200 text-red-800'
               : 'bg-[#F0FDF4] border-emerald-300 text-emerald-950'
@@ -1826,11 +1799,26 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
         </div>
       )}
 
-      {filteredQuotes.length === 0 ? (
+      {quotes.length === 0 && loaded === 'failed' ? (
+        <div role="alert" data-testid="quotes-not-loaded" className="py-10 px-4 text-center text-sm text-stone-600 bg-[#FAF8F5] rounded-xl border border-stone-200">
+          <AlertCircle size={28} className="mx-auto text-[#8F1D38] mb-3" aria-hidden="true" />
+          <p className="font-serif font-bold text-base text-stone-900 mb-1">Your quotes couldn't be loaded</p>
+          <p className="mb-4">Nothing has been lost. Check your connection and try again.</p>
+          <button
+            type="button"
+            onClick={fetchQuotes}
+            className="min-h-[44px] px-4 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Try again
+          </button>
+        </div>
+      ) : filteredQuotes.length === 0 ? (
         <div className="py-10 px-4 text-center text-sm text-[#78716C] bg-[#FAF8F5] rounded-xl border border-dashed border-[#D6D3D1]">
-          {quotes.length === 0
+          {quotes.length > 0
+            ? 'No quotes match. Clear the search or pick another status.'
+            : loaded === 'yes'
             ? 'No saved quotes yet. Price a bag above, then press “Save custom quote”.'
-            : 'No quotes match. Clear the search or pick another status.'}
+            : 'Loading your quotes…'}
         </div>
       ) : (
         <div className="space-y-3">
@@ -1853,7 +1841,10 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                   ? `About ${hoursText(estHours)} of handwork. Estimated ship time: ${shipTimeline}`
                   : `Estimated ship time: ${shipTimeline}`)
             );
-            const customer = quoteCustomerName(quote.customerName);
+            const customer = customerRealName(quote);
+            // Nothing when it isn't an order yet, or when that order was deleted
+            const itsOrder = quote.convertedOrderId ? ordersById.get(String(quote.convertedOrderId)) : undefined;
+            const itsNumber = numbers.get(String(quote.convertedOrderId));
             const displayStatus: QuoteStatus =
               quote.status === 'expired' ? 'declined' : quote.status;
 
@@ -1866,7 +1857,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-bold text-[#7A5D33]">
-                      #{quote.id.slice(-6).toUpperCase()}
+                      {quoteNumber(quote)}
                     </span>
                     <span className={`text-sm ${customer ? 'font-semibold text-[#1C1917]' : 'text-[#78716C]'}`}>
                       {customer || 'No name'}
@@ -1891,9 +1882,9 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       <option value="accepted">Accepted</option>
                       <option value="declined">Declined</option>
                     </select>
-                    {quote.convertedOrderId && (
+                    {itsOrder && (
                       <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
-                        Order #{quote.convertedOrderId.slice(-6)}
+                        Order #{itsNumber}
                       </span>
                     )}
                   </div>
@@ -1969,7 +1960,16 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     </span>
                   </button>
 
-                  {displayStatus === 'accepted' ? (
+                  {itsOrder ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenOrder?.(itsOrder)}
+                      data-testid={`see-order-btn-${quote.id}`}
+                      className="px-3.5 py-2 rounded-lg bg-[#1C1814] hover:bg-[#7A5D33] text-white text-xs font-semibold min-h-[44px] cursor-pointer"
+                    >
+                      See the order
+                    </button>
+                  ) : displayStatus === 'accepted' ? (
                     <button
                       type="button"
                       disabled={convertingId === quote.id}
