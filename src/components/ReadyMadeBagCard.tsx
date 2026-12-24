@@ -1,6 +1,7 @@
 import { Archive, Gift, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { bagSummary } from '../lib/bagShape';
+import { dayInWords } from '../lib/dallasDay';
 import { dollars } from '../lib/money';
 import { bagStateLabel, readyCount, type BagState } from '../lib/readyMadeStock';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
@@ -26,11 +27,6 @@ const BADGES: Record<BagState, { look: string; dot: string }> = {
   donated: { look: 'bg-amber-950/95 text-amber-200', dot: '' }
 };
 
-const dayOf = (value: unknown): string => {
-  const date = new Date(`${String(value || '').split('T')[0]}T12:00:00`);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-};
-
 /** One finished bag in the studio: what the shop shows, how many are ready, and what can be done with it. */
 export default function ReadyMadeBagCard({
   bag, state, donation, onEdit, onChangeCount, onShowOrHide, onSoldOutOrBack, onDonate, onUndoDonation, onDelete
@@ -41,7 +37,7 @@ export default function ReadyMadeBagCard({
   const photo = bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : undefined) || bag.galleryImages?.[0];
   const price = Number(bag.retailPrice || bag.price || 0);
   const givenTo = donation?.eventName || bag.donatedTo || bag.donationEvent;
-  const givenOn = dayOf(donation?.date || bag.donatedAt);
+  const givenOn = dayInWords(donation?.date || bag.donatedAt);
 
   const menu: MoreMenuItem[] = [];
   if (!donated) {

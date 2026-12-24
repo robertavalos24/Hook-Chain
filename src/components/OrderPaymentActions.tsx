@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { formatNeededBy, isNeededByTight } from '../lib/neededBy';
 import { orderPlacedDate } from '../lib/studioTodo';
+import { dallasDay, dallasToday, dayInWords, timeInWords } from '../lib/dallasDay';
 import { dollars } from '../lib/money';
 import { withEmailNotice } from '../lib/orderStatusEmail';
 import {
@@ -502,7 +503,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           </span>
           {order.confirmationEmailSentAt && (
             <span className="text-stone-400">
-              {String(order.confirmationEmailSentAt).slice(0, 16).replace('T', ' ')}
+              {timeInWords(order.confirmationEmailSentAt)}
             </span>
           )}
         </div>
@@ -650,7 +651,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 ? p.editHistory
                     .map(
                       (h) =>
-                        `${h.changedBy} changed ${dollars(h.oldAmount)} to ${dollars(h.newAmount)} (${String(h.changedAt || '').slice(0, 16).replace('T', ' ')})`
+                        `${h.changedBy} changed ${dollars(h.oldAmount)} to ${dollars(h.newAmount)} (${timeInWords(h.changedAt)})`
                     )
                     .join('\n')
                 : '';
@@ -668,7 +669,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                     </span>
                     <span className="text-stone-600">{paymentInWords(order, p)}</span>
                     <span className="text-[9.5px] text-stone-400">
-                      ({String(p.date || '').slice(0, 10)})
+                      ({dayInWords(p.date)})
                     </span>
                   </div>
                   {paymentNote(p) && (
@@ -683,7 +684,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                       className="text-[9.5px] text-amber-800 italic mt-0.5"
                     >
                       Changed from {dollars(lastEdit.oldAmount)} to {dollars(lastEdit.newAmount)} by {lastEdit.changedBy} on{' '}
-                      {String(lastEdit.changedAt || '').slice(0, 10)}
+                      {dayInWords(lastEdit.changedAt)}
                     </div>
                   )}
                 </div>
@@ -837,13 +838,11 @@ interface PaymentForm {
   note: string;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
-
 /** The boxes for a payment that is being changed, or for a new one over what is still owed. */
 const paymentForm = (payment: OrderPaymentEntry | null, owed = 0): PaymentForm =>
   payment
-    ? { amount: Number(payment.amount).toFixed(2), method: payment.method || 'cash', date: String(payment.date || today()).slice(0, 10), note: paymentNote(payment) }
-    : { amount: owed > 0 ? owed.toFixed(2) : '', method: 'cash', date: today(), note: '' };
+    ? { amount: Number(payment.amount).toFixed(2), method: payment.method || 'cash', date: dallasDay(payment.date) || dallasToday(), note: paymentNote(payment) }
+    : { amount: owed > 0 ? owed.toFixed(2) : '', method: 'cash', date: dallasToday(), note: '' };
 
 interface RecordPaymentModalProps {
   order: any;
@@ -1067,7 +1066,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         </span>{' '}
                         <span className="text-stone-600">({paymentInWords(order, p)})</span>
                         <span className="text-[10px] text-stone-400">
-                          {String(p.date || '').slice(0, 10)}
+                          {dayInWords(p.date)}
                         </span>
                       </div>
                       {paymentNote(p) && (
@@ -1078,7 +1077,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       {lastEdit && (
                         <span className="block text-[9.5px] text-amber-800 italic">
                           Changed from {dollars(lastEdit.oldAmount)} to {dollars(lastEdit.newAmount)} by {lastEdit.changedBy} on{' '}
-                          {String(lastEdit.changedAt || '').slice(0, 10)}
+                          {dayInWords(lastEdit.changedAt)}
                         </span>
                       )}
                     </div>
@@ -2135,7 +2134,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
             {order.confirmationEmailSentAt && (
               <span className="text-[11px] text-stone-500">
-                Sent {String(order.confirmationEmailSentAt).slice(0, 16).replace('T', ' at ')} (UTC)
+                Sent {timeInWords(order.confirmationEmailSentAt)}
               </span>
             )}
           </div>
@@ -2311,12 +2310,7 @@ export const ResendConfirmationEmailModal: React.FC<
                     : 'sent'}
                 </strong>
               </div>
-              <div>
-                {String(order.confirmationEmailSentAt)
-                  .slice(0, 16)
-                  .replace('T', ' at ')}{' '}
-                (UTC)
-              </div>
+              <div>{timeInWords(order.confirmationEmailSentAt)}</div>
             </div>
           )}
 

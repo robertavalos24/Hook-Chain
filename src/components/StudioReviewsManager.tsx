@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { dayInWords } from '../lib/dallasDay';
 import { getBagSlug, slugifyBagName } from '../lib/shopBag';
 import { auth, collection, db, onAuthStateChanged, onSnapshot } from '../lib/firebase';
 import { normalizeStudioReview, normalizeStudioReviewList } from '../lib/studioReviews';
@@ -628,7 +629,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                       </p>
                       {rev.createdAt && (
                         <div className="text-[11px] text-stone-400">
-                          Added {String(rev.createdAt).slice(0, 10)}
+                          Added {dayInWords(rev.createdAt)}
                         </div>
                       )}
                     </div>

@@ -31,6 +31,7 @@ import {
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
+import { dallasToday, dayOf } from '../lib/dallasDay';
 import { dollars, shortDollars } from '../lib/money';
 import { MATERIAL_LABEL, bagCount, leatherShare, matchesMaterial, materialPart, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
 import { bagsInCost, canWorkOnAgain, countsMaterials, type EntryKind, entryKind, itemInBooks, materialsCost, saleInBooks } from '../lib/orderBooks';
@@ -169,7 +170,7 @@ export function BookkeepingLedger({
 
   // Add Form State
   const [formState, setFormState] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: '', // today, once the form opens
     eventName: '',
     customerName: '',
     itemName: '',
@@ -316,7 +317,7 @@ export function BookkeepingLedger({
 
       list.push({
         id: b.id,
-        date: b.date || (b.createdAt ? b.createdAt.split('T')[0] : '—'),
+        date: dayOf(b) || '—',
         eventName: b.eventName || b.vendor || (normalizedCategory === 'donation' ? 'Resource Center Dallas' : normalizedCategory === 'cogs' ? 'Materials' : 'Studio expense'),
         customerName: b.customerName || (b as any).clientName || b.vendor || '',
         itemName: b.itemName || (descLower.includes('two sam clutches') ? 'Two Sam Clutches' : b.description) || (normalizedCategory === 'donation' ? 'Sam Clutch' : normalizedCategory === 'cogs' ? 'Material Supply Batch' : 'Studio Expense'),
@@ -413,13 +414,15 @@ export function BookkeepingLedger({
       const isCompleted = countsMaterials(order);
       const marginPercent = !isDonationOrder && rawPrice > 0 && calculatedCogs > 0 ? ((rawPrice - calculatedCogs) / rawPrice) * 100 : undefined;
 
+      const day = dayOf(order) || '—';
+
       // Add the Ledger Record (unless explicitly deleted from bookkeeping view)
       if (!deletedRecordIds.has(orderId)) {
         list.push({
           id: orderId,
           material,
           leatherShare: share,
-          date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
+          date: day,
           eventName,
           customerName: sale ? sale.customerName : (order.customerName || eventName),
           itemName: item,
@@ -448,7 +451,7 @@ export function BookkeepingLedger({
           id: `cogs_leather_${orderId}`,
           material: 'leather',
           leatherShare: 1,
-          date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
+          date: day,
           eventName: `${sale.who} (${item})`,
           customerName: sale.customerName,
           itemName: `Cost of ${bags.name}`,
@@ -474,7 +477,7 @@ export function BookkeepingLedger({
           // In a sale with both kinds the estimate only covers the crochet bags.
           material: material === 'mixed' ? 'crochet' : material,
           leatherShare: material === 'leather' ? 1 : 0,
-          date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
+          date: day,
           eventName: `${sale.who} (${item})`,
           customerName: sale.customerName,
           itemName: `Materials for ${bags.name}`,
@@ -501,7 +504,7 @@ export function BookkeepingLedger({
     });
 
     // Sort descending by date
-    list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    list.sort((a, b) => b.date.localeCompare(a.date));
     return list;
   }, [records, orders, recipes, deletedRecordIds, leatherBags]);
 
@@ -584,10 +587,9 @@ export function BookkeepingLedger({
       }
 
       if (dateFrom || dateTo) {
-        const isoDate = String(b.date || '').slice(0, 10);
-        if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return false;
-        if (dateFrom && isoDate < dateFrom) return false;
-        if (dateTo && isoDate > dateTo) return false;
+        if (b.date === '—') return false;
+        if (dateFrom && b.date < dateFrom) return false;
+        if (dateTo && b.date > dateTo) return false;
       }
 
       if (searchQuery.trim()) {
@@ -736,7 +738,7 @@ export function BookkeepingLedger({
       itemName: entry.itemName || '',
       quantity: Number(entry.quantity) || 1,
       retailValue: Number(entry.retailValue) || Number(entry.amount) || 0,
-      date: entry.date || (entry.createdAt ? entry.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
+      date: dayOf(entry) || dallasToday(),
       notes: entry.notes || '',
       receiptStatus: entry.receiptStatus || 'Completed'
     });
@@ -812,7 +814,7 @@ export function BookkeepingLedger({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `hook-and-chain-bookkeeping-${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `hook-and-chain-bookkeeping-${dallasToday()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -829,7 +831,7 @@ export function BookkeepingLedger({
     setIsSaving(true);
     const problem = await onAddRecord({
       id: newEntryId,
-      date: formState.date || new Date().toISOString().split('T')[0],
+      date: formState.date || dallasToday(),
       eventName: formState.eventName.trim() || 'General Entry',
       customerName: sanitizedCustomer,
       itemName: formState.itemName.trim() || 'Artisan Goods',
@@ -854,7 +856,7 @@ export function BookkeepingLedger({
 
     setIsAddModalOpen(false);
     setFormState({
-      date: new Date().toISOString().split('T')[0],
+      date: '',
       eventName: '',
       customerName: '',
       itemName: '',
@@ -895,7 +897,7 @@ export function BookkeepingLedger({
                   const initialPrice = initialBag ? Number(initialBag.retailPrice ?? initialBag.price ?? initialBag.salePrice ?? 0) : 0;
                   const initialStock = initialBag ? readyCount(initialBag) : undefined;
                   setFormState({
-                    date: new Date().toISOString().split('T')[0],
+                    date: dallasToday(),
                     eventName: 'Resource Center Dallas',
                     customerName: '',
                     itemName: initialBag ? initialBag.name : 'Sam Clutch',
@@ -912,9 +914,9 @@ export function BookkeepingLedger({
                   });
                   setReadyMadeSearch('');
                 } else if (categoryFilter === 'cogs') {
-                  setFormState((prev) => ({ ...prev, category: 'cogs' }));
+                  setFormState((prev) => ({ ...prev, date: prev.date || dallasToday(), category: 'cogs' }));
                 } else {
-                  setFormState((prev) => ({ ...prev, category: categoryFilter === 'all' ? 'expense' : (categoryFilter as any) }));
+                  setFormState((prev) => ({ ...prev, date: prev.date || dallasToday(), category: categoryFilter === 'all' ? 'expense' : (categoryFilter as any) }));
                 }
                 setIsAddModalOpen(true);
               }}

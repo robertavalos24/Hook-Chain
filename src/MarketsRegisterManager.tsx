@@ -63,7 +63,8 @@ import {
   type PaidSale
 } from "./lib/unsavedSales";
 import UnsavedSalesSheet from "./components/UnsavedSalesSheet";
-import { dallasToday, pickRegisterMarket, sortStudioMarkets } from "./lib/publicMarkets";
+import { dallasToday } from "./lib/dallasDay";
+import { pickRegisterMarket, sortStudioMarkets } from "./lib/publicMarkets";
 import {
   LAST_SALE_KEY,
   PENDING_SALE_KEY,

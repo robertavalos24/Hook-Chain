@@ -1,3 +1,4 @@
+import { dallasDay, placedTime } from './dallasDay';
 import { customerLabel, customerRealName } from './customerName';
 import { normalizeOrderPayments, paymentMethodInWords, paymentPurpose } from './orderPayments';
 import { bagNameFrom, cleanBagName, leatherShare, matchesMaterial, materialPart, orderLines, orderMaterial, ownBagName, type MaterialFilter, type OrderMaterial, type SaleMaterial } from './saleMaterial';
@@ -51,15 +52,7 @@ export function customerKey(o: any): string {
   return name ? `name:${name}` : '';
 }
 
-const orderTime = (o: any) => {
-  const t = new Date(o?.createdAt || o?.date || o?.orderDate || 0).getTime();
-  return Number.isFinite(t) ? t : 0;
-};
-
-export const monthKey = (t: number) => {
-  const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
+export const monthKey = (t: number): string => dallasDay(t).slice(0, 7);
 
 export function monthLabel(key: string) {
   const [y, m] = key.split('-').map(Number);
@@ -97,7 +90,7 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
   const firstOrderByCustomer = new Map<string, number>();
   for (const o of everything) {
     const k = customerKey(o);
-    const t = orderTime(o);
+    const t = placedTime(o);
     if (k && t && (!firstOrderByCustomer.has(k) || t < (firstOrderByCustomer.get(k) as number))) firstOrderByCustomer.set(k, t);
   }
 
@@ -111,8 +104,8 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
     const norm = normalizeOrderPayments(o);
     const share = leatherShare(o);
     for (const p of norm.payments) {
-      const t = new Date(p.date).getTime();
-      if (!Number.isFinite(t) || monthKey(t) !== key) continue;
+      const day = dallasDay(p.date);
+      if (!day.startsWith(key)) continue;
       const amount = materialPart(Number(p.amount) || 0, share, only);
       if (amount === 0) continue;
       collected += amount;
@@ -125,7 +118,7 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
       const method = paymentMethodInWords(p.method);
       byMethod[method] = (byMethod[method] || 0) + amount;
       rows.push({
-        date: new Date(t).toISOString().slice(0, 10),
+        date: day,
         customer: customerLabel(o),
         bag: orderBagName(o),
         material: only === 'all' ? orderMaterial(o) : only,
@@ -138,7 +131,7 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
     }
   }
 
-  const placed = live.filter((o) => orderTime(o) && monthKey(orderTime(o)) === key);
+  const placed = live.filter((o) => placedTime(o) && monthKey(placedTime(o)) === key);
   const orderValue = placed.reduce((sum, o) => sum + totalOf(o), 0);
   const bagMap = new Map<string, { name: string; count: number; value: number }>();
   const seenCustomers = new Set<string>();
@@ -155,7 +148,7 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
     const k = customerKey(o);
     if (k && !seenCustomers.has(k)) {
       seenCustomers.add(k);
-      if (firstOrderByCustomer.get(k) === orderTime(o)) newCustomers += 1;
+      if (firstOrderByCustomer.get(k) === placedTime(o)) newCustomers += 1;
       else returningCustomers += 1;
     }
   }
@@ -185,11 +178,11 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
 export function reportMonths(orders: any[]): string[] {
   const keys = new Set<string>([monthKey(Date.now())]);
   for (const o of orders) {
-    const t = orderTime(o);
+    const t = placedTime(o);
     if (t) keys.add(monthKey(t));
     for (const p of normalizeOrderPayments(o).payments) {
-      const pt = new Date(p.date).getTime();
-      if (Number.isFinite(pt)) keys.add(monthKey(pt));
+      const day = dallasDay(p.date);
+      if (day) keys.add(day.slice(0, 7));
     }
   }
   return [...keys].sort().reverse();
@@ -214,7 +207,7 @@ export function buildCustomers(orders: any[]): CustomerSummary[] {
     if (isDonationOrder(o)) continue;
     const k = customerKey(o);
     if (!k) continue;
-    const t = orderTime(o);
+    const t = placedTime(o);
     const norm = normalizeOrderPayments(o);
     const c =
       map.get(k) ||
@@ -237,8 +230,8 @@ export function buildCustomers(orders: any[]): CustomerSummary[] {
       ...c,
       spent: Math.round(c.spent * 100) / 100,
       owed: Math.round(c.owed * 100) / 100,
-      firstOrder: Number.isFinite(_first) ? new Date(_first).toISOString().slice(0, 10) : '',
-      lastOrder: _last ? new Date(_last).toISOString().slice(0, 10) : ''
+      firstOrder: dallasDay(_first),
+      lastOrder: dallasDay(_last)
     }))
     .sort((a, b) => b.lastOrder.localeCompare(a.lastOrder));
 }

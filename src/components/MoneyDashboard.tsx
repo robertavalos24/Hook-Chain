@@ -26,6 +26,7 @@ import {
   OrderPaymentEntry,
 } from '../lib/orderPayments';
 import { customerLabel } from '../lib/customerName';
+import { dallasDay, dayAfter, dayInWords, momentOf } from '../lib/dallasDay';
 import { dollars } from '../lib/money';
 import { boardBagName } from '../lib/productionBoard';
 
@@ -79,40 +80,9 @@ function isDonationOrder(order: any): boolean {
   );
 }
 
-function parsePaymentTimestamp(dateVal: any, fallbackOrderDate?: any): number {
-  const tryParse = (v: any): number => {
-    if (!v) return 0;
-    const str = String(v).trim();
-    if (!str) return 0;
-    // Handle YYYY-MM-DD safely in local/UTC noon
-    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-      const t = new Date(`${str}T12:00:00Z`).getTime();
-      return Number.isNaN(t) ? 0 : t;
-    }
-    const t = new Date(str).getTime();
-    return Number.isNaN(t) ? 0 : t;
-  };
-
-  return (
-    tryParse(dateVal) ||
-    tryParse(fallbackOrderDate) ||
-    Date.now()
-  );
-}
-
-export function getStartOfWeekTimestamp(refDate = new Date()): number {
-  const d = new Date(refDate);
-  // Start of current week (Sunday 00:00:00 local time, or last 7 days window)
-  const day = d.getDay();
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - day);
-  return d.getTime();
-}
-
-export function getStartOfMonthTimestamp(refDate = new Date()): number {
-  const d = new Date(refDate.getFullYear(), refDate.getMonth(), 1, 0, 0, 0, 0);
-  return d.getTime();
-}
+/** What stands under a day's bar: "Tue, 12/22" or "Dec 22". */
+const barLabel = (day: string, parts: Intl.DateTimeFormatOptions): string =>
+  new Date(momentOf(day)).toLocaleDateString('en-US', { ...parts, timeZone: 'UTC' });
 
 /**
  * Computes all Money Dashboard metrics strictly from each order's normalized `payments` list.
@@ -123,8 +93,11 @@ export function computeMoneyDashboardMetrics(
   range: MoneyTimeRange = 'all',
   nowDate: Date = new Date()
 ): MoneyDashboardMetrics {
-  const startOfWeek = getStartOfWeekTimestamp(nowDate);
-  const startOfMonth = getStartOfMonthTimestamp(nowDate);
+  // The week begins on Sunday. Days are compared as they are written, "2026-12-22".
+  const today = dallasDay(nowDate);
+  const startOfWeek = dayAfter(today, -new Date(momentOf(today)).getUTCDay());
+  const startOfMonth = `${today.slice(0, 7)}-01`;
+  const inRange = (day: string): boolean => range === 'all' || day >= (range === 'week' ? startOfWeek : startOfMonth);
 
   let depositsCollectedAllTime = 0;
   let depositsCollectedInRange = 0;
@@ -161,27 +134,17 @@ export function computeMoneyDashboardMetrics(
       const amt = roundCurrency(Number(payment.amount));
       if (!Number.isFinite(amt) || amt <= 0) return;
 
-      const ts = parsePaymentTimestamp(
-        payment.date,
-        order.createdAt || order.date
-      );
-      const dateStr = new Date(ts).toISOString().slice(0, 10);
+      const ts = momentOf(payment.date) || momentOf(order.createdAt || order.date) || Date.now();
+      const dateStr = dallasDay(ts);
 
-      if (ts >= startOfWeek) {
+      if (dateStr >= startOfWeek) {
         paidThisWeek = roundCurrency(paidThisWeek + amt);
       }
-      if (ts >= startOfMonth) {
+      if (dateStr >= startOfMonth) {
         paidThisMonth = roundCurrency(paidThisMonth + amt);
       }
 
-      const inSelectedRange =
-        range === 'all'
-          ? true
-          : range === 'week'
-          ? ts >= startOfWeek
-          : ts >= startOfMonth;
-
-      if (inSelectedRange) {
+      if (inRange(dateStr)) {
         depositsCollectedInRange = roundCurrency(
           depositsCollectedInRange + amt
         );
@@ -201,98 +164,27 @@ export function computeMoneyDashboardMetrics(
 
   allPayments.sort((a, b) => b.timestamp - a.timestamp);
 
-  const paymentsInRange = allPayments.filter((item) => {
-    if (range === 'week') return item.timestamp >= startOfWeek;
-    if (range === 'month') return item.timestamp >= startOfMonth;
-    return true;
-  });
+  const paymentsInRange = allPayments.filter((item) => inRange(item.dateStr));
 
-  // Build chart buckets for payments over time
-  const chartBuckets: MoneyChartBucket[] = [];
-
+  // One bar a day: every day of this week or month, or the last 14 days with a payment
+  let days: string[];
   if (range === 'week') {
-    // 7 daily buckets from startOfWeek
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(startOfWeek);
-      d.setDate(d.getDate() + i);
-      const key = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'numeric',
-        day: 'numeric',
-      });
-      chartBuckets.push({ key, label, amount: 0, count: 0 });
-    }
-    paymentsInRange.forEach((p) => {
-      const bucket = chartBuckets.find((b) => b.key === p.dateStr);
-      if (bucket) {
-        bucket.amount = roundCurrency(bucket.amount + p.payment.amount);
-        bucket.count += 1;
-      }
-    });
+    days = Array.from({ length: 7 }, (_, n) => dayAfter(startOfWeek, n));
   } else if (range === 'month') {
-    // Daily buckets for the current month up to today (or end of month)
-    const year = nowDate.getFullYear();
-    const month = nowDate.getMonth();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    for (let day = 1; day <= daysInMonth; day++) {
-      const d = new Date(year, month, day, 12, 0, 0);
-      const key = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-      });
-      chartBuckets.push({ key, label, amount: 0, count: 0 });
-    }
-    paymentsInRange.forEach((p) => {
-      const bucket = chartBuckets.find((b) => b.key === p.dateStr);
-      if (bucket) {
-        bucket.amount = roundCurrency(bucket.amount + p.payment.amount);
-        bucket.count += 1;
-      }
-    });
+    days = Array.from({ length: 31 }, (_, n) => dayAfter(startOfMonth, n)).filter((day) => day.startsWith(today.slice(0, 7)));
   } else {
-    // All time: group by day or month depending on spread (up to last 8 active dates/months)
-    const map = new Map<string, { label: string; amount: number; count: number }>();
-    const chronological = [...allPayments].sort((a, b) => a.timestamp - b.timestamp);
-
-    chronological.forEach((p) => {
-      const key = p.dateStr;
-      const d = new Date(p.timestamp);
-      const label = d.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-      });
-      const existing = map.get(key) || { label, amount: 0, count: 0 };
-      existing.amount = roundCurrency(existing.amount + p.payment.amount);
-      existing.count += 1;
-      map.set(key, existing);
-    });
-
-    if (map.size === 0) {
-      const todayKey = nowDate.toISOString().slice(0, 10);
-      chartBuckets.push({
-        key: todayKey,
-        label: nowDate.toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-        }),
-        amount: 0,
-        count: 0,
-      });
-    } else {
-      Array.from(map.entries())
-        .slice(-14)
-        .forEach(([key, val]) => {
-          chartBuckets.push({
-            key,
-            label: val.label,
-            amount: val.amount,
-            count: val.count,
-          });
-        });
-    }
+    days = [...new Set(allPayments.map((item) => item.dateStr))].sort().slice(-14);
+    if (days.length === 0) days = [today];
   }
+  const chartBuckets: MoneyChartBucket[] = days.map((day) => {
+    const paid = paymentsInRange.filter((item) => item.dateStr === day);
+    return {
+      key: day,
+      label: barLabel(day, range === 'week' ? { weekday: 'short', month: 'numeric', day: 'numeric' } : { month: 'short', day: 'numeric' }),
+      amount: paid.reduce((sum, item) => roundCurrency(sum + item.payment.amount), 0),
+      count: paid.length,
+    };
+  });
 
   return {
     depositsCollectedAllTime,
@@ -713,7 +605,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                     </div>
                     <div className="text-[10.5px] text-stone-500 flex flex-wrap items-center gap-1.5 mt-0.5">
                       <span>
-                        {item.words}, {item.dateStr}
+                        {item.words}, {dayInWords(item.dateStr)}
                       </span>
                     </div>
                   </div>

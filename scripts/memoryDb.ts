@@ -154,6 +154,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
 
   let made = 0;
   const db: any = {
+    getAll: (...records: any[]) => Promise.all(records.map((record) => record.get())),
     settings: (given: { ignoreUndefinedProperties?: boolean }) => { leaveOut = Boolean(given.ignoreUndefinedProperties); },
     listCollections: async () => {
       readable("the lists themselves");

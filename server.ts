@@ -34,7 +34,8 @@ import { fieldsAfterTaking, readyCount, readyMadePieceStock } from "./src/lib/re
 import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from "./src/lib/neededBy";
 import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
-import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeCustomerEmail, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
+import { dallasToday, dayAfter } from "./src/lib/dallasDay";
+import { cleanDiscountInput, discountLabel, evaluateDiscount, isValidDiscountCode, normalizeCustomerEmail, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
 import { cleanLeatherPieceInput, publicLeatherFields, readBuyerToAsk, reviewMaterial, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
 import { HAND_SALES_COLLECTION, HandSaleRefused, isHandSaleId, reviewAskOf, saveHandSale } from "./server/leatherReviews";
 import {
@@ -553,7 +554,7 @@ async function resolveCheckoutDiscount(rawCode: unknown, kind: DiscountKind, sub
     console.warn("[Discounts] A code couldn't be looked up:", err?.message || err);
     throw new ForCustomer("Couldn't check that code. Try again.", 503);
   });
-  const result = evaluateDiscount(found, { kind, subtotal, today: discountToday(), customerEmail: normalizeCustomerEmail(customerEmail) });
+  const result = evaluateDiscount(found, { kind, subtotal, today: dallasToday(), customerEmail: normalizeCustomerEmail(customerEmail) });
   return { code, ...result };
 }
 
@@ -596,7 +597,7 @@ async function emailDiscountCode(d: DiscountCode): Promise<{ emailedAt: string; 
   const failed = (error: string) => ({ emailedAt: d.emailedAt || "", error });
   if (!d.customerEmail) return failed("This code has no customer email.");
   if (!d.active) return failed("This code is paused. Turn it on before emailing it.");
-  if (d.expiresOn && discountToday() > d.expiresOn) return failed("This code has expired.");
+  if (d.expiresOn && dallasToday() > d.expiresOn) return failed("This code has expired.");
   if (d.maxUses && (d.uses || 0) >= d.maxUses) return failed("This code has been used up.");
   const sent = await sendStudioMail({ to: d.customerEmail, ...discountCodeEmail({ ...d, label: discountLabel(d) }) });
   if (!sent) return failed(STUDIO_MAIL_NOT_SENT);
@@ -1686,11 +1687,6 @@ const SITE_STAT_EVENTS: Record<string, string> = {
   purchase: "purchases"
 };
 
-function statsDayKey(date = new Date()): string {
-  // Days roll over at midnight Dallas time.
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
-}
-
 function classifyReferrer(ref: unknown): string {
   const raw = String(ref || "").trim();
   if (!raw) return "direct";
@@ -1731,7 +1727,7 @@ app.post("/api/public/track", siteStatsLimiter, async (req, res) => {
     const db = getFirestoreInstance();
     if (!db) return res.end();
 
-    const update: Record<string, any> = { day: statsDayKey(), updatedAt: new Date().toISOString(), [field]: FieldValue.increment(1) };
+    const update: Record<string, any> = { day: dallasToday(), updatedAt: new Date().toISOString(), [field]: FieldValue.increment(1) };
     if (field === "pageViews") {
       update.pages = { [classifyPage(req.body?.path)]: FieldValue.increment(1) };
       if (req.body?.visit === true) {
@@ -1744,7 +1740,7 @@ app.post("/api/public/track", siteStatsLimiter, async (req, res) => {
     if (field === "productViews" && /^[A-Za-z0-9_-]{1,80}$/.test(bagId)) {
       update.products = { [bagId]: FieldValue.increment(1) };
     }
-    await db.collection("siteStats").doc(statsDayKey()).set(update, { merge: true });
+    await db.collection("siteStats").doc(dallasToday()).set(update, { merge: true });
   } catch (err: any) {
     console.warn("[Site Stats] notice:", err?.message || err);
   }
@@ -1756,14 +1752,13 @@ app.get("/api/admin/site-stats", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (!db) return res.status(503).json({ error: "Stats are unavailable right now." });
     const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
-    const keys: string[] = [];
-    for (let i = days - 1; i >= 0; i--) keys.push(statsDayKey(new Date(Date.now() - i * 86400000)));
-    const uniqueKeys = Array.from(new Set(keys));
-    const snaps = await db.getAll(...uniqueKeys.map((k) => db.collection("siteStats").doc(k)));
+    const today = dallasToday();
+    const keys = Array.from({ length: days }, (_, i) => dayAfter(today, i + 1 - days));
+    const snaps = await db.getAll(...keys.map((k) => db.collection("siteStats").doc(k)));
     const rows = snaps.map((snap: any, i: number) => {
       const d = snap.exists ? snap.data() : {};
       return {
-        day: uniqueKeys[i],
+        day: keys[i],
         visits: Number(d.visits || 0),
         pageViews: Number(d.pageViews || 0),
         productViews: Number(d.productViews || 0),
@@ -3145,7 +3140,7 @@ app.post("/api/donations", requireAdminAuth, async (req, res) => {
       ...record,
       id,
       createdAt: record.createdAt || timestamp,
-      date: record.date || timestamp.split('T')[0],
+      date: record.date || dallasToday(),
       amount: Number(record.retailValue ?? record.amount ?? 0),
       retailValue: Number(record.retailValue ?? record.amount ?? 0),
       totalBill: Number(record.retailValue ?? record.amount ?? 0),
@@ -3182,7 +3177,7 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
       ...record,
       id,
       createdAt: record.createdAt || timestamp,
-      date: record.date || timestamp.split('T')[0],
+      date: record.date || dallasToday(),
       amount: Number(record.amount ?? record.retailValue ?? 0),
       quantity: Number(record.quantity ?? 1),
       category: record.category || "expense",

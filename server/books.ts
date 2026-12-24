@@ -3,6 +3,8 @@
  * `expenses`. A few older entries are under the same names with a capital letter.
  */
 
+import { dallasToday, dayOf } from "../src/lib/dallasDay";
+
 type Db = FirebaseFirestore.Firestore;
 
 export const DONATION_BOOKS = ["donations", "Donations"];
@@ -101,10 +103,6 @@ export function bookEntries({ bookkeeping, expenses, donations }: Books): any[] 
   return [...listed.values()].sort((a, b) => when(b) - when(a));
 }
 
-/** The day an entry was made, for one without a date of its own. */
-const dayMade = (entry: any): string => (typeof entry.createdAt === "string" ? entry.createdAt.split("T")[0] : "");
-const today = () => new Date().toISOString().split("T")[0];
-
 /** Older entries don't always say they are a donation, but who or what they name does. */
 function readsLikeDonation(entry: any): boolean {
   const who = String(entry.eventName || entry.vendor || "").toLowerCase();
@@ -120,7 +118,7 @@ function fromBookkeeping(entry: any) {
   const donation = readsLikeDonation(entry);
   const category = donation ? "donation" : entry.category || "expense";
   return {
-    date: dayMade(entry) || today(),
+    date: dayOf(entry) || dallasToday(),
     amount: Number(entry.retailValue ?? entry.totalBill ?? 0),
     ...entry,
     category,
@@ -132,7 +130,7 @@ function fromExpenses(entry: any) {
   const donation = readsLikeDonation(entry);
   const amount = Number(entry.amount ?? entry.cost ?? entry.totalBill ?? entry.retailValue ?? 0);
   return {
-    date: dayMade(entry) || "2026-08-25",
+    date: dayOf(entry) || "2026-08-25",
     amount,
     retailValue: amount,
     totalBill: amount,
@@ -153,7 +151,7 @@ function fromExpenses(entry: any) {
 function fromDonations(entry: any) {
   const amount = Number(entry.amount ?? entry.retailValue ?? entry.totalBill ?? 0);
   return {
-    date: dayMade(entry) || today(),
+    date: dayOf(entry) || dallasToday(),
     amount,
     retailValue: amount,
     totalBill: amount,

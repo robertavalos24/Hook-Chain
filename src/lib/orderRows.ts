@@ -2,6 +2,7 @@
  * What an order's row says on the Orders page, and what the Today page counts.
  * The steps and their names follow the Production board, so every screen agrees.
  */
+import { dayOf, placedTime } from './dallasDay';
 import { isOrderFinished } from './orderStatus';
 import { getCarrierTrackingUrl, isPickupOrder, normalizeOrderPayments, normalizeShippingCarrier } from './orderPayments';
 import { BOARD_COLUMN_TITLES, boardColumnFor, boardNextStep, isAlreadyMade, isOnBoard, type BoardColumnId } from './productionBoard';
@@ -291,24 +292,15 @@ export function todayPipeline(orders: any[]): { stages: PipelineStage[]; onHold:
   return { stages: open.map((id) => ({ id, title: BOARD_COLUMN_TITLES[id], count: counts.get(id) as number })), onHold };
 }
 
-function placedTime(order: any): number {
-  for (const raw of [order?.createdAt, order?.date, order?.orderDate, order?.timestamp]) {
-    if (!raw) continue;
-    const time = new Date(raw).getTime();
-    if (!Number.isNaN(time) && time > 0) return time;
-  }
-  // Older orders carry the moment they were placed inside their id.
-  const inId = String(order?.id || order?.orderId || '').match(/\d{12,14}/);
-  const time = inId ? Number(inId[0]) : 0;
-  return time > 1500000000000 ? time : 0;
+/** The newest first: by the day they are listed under, and within a day by the time. An order with no date goes last. */
+export function newestFirst<T = any>(orders: T[]): T[] {
+  return (orders || [])
+    .map((order) => ({ order, day: dayOf(order), time: placedTime(order) }))
+    .sort((a, b) => b.day.localeCompare(a.day) || b.time - a.time)
+    .map((item) => item.order);
 }
 
-/** The newest orders, donated bags left out. An order with no date goes last. */
+/** The newest orders, donated bags left out. */
 export function latestOrders<T = any>(orders: T[], limit = 5): T[] {
-  return (orders || [])
-    .filter((order) => isOnBoard(order))
-    .map((order, index) => ({ order, index, time: placedTime(order) }))
-    .sort((a, b) => b.time - a.time || a.index - b.index)
-    .slice(0, limit)
-    .map((item) => item.order);
+  return newestFirst((orders || []).filter((order) => isOnBoard(order))).slice(0, limit);
 }

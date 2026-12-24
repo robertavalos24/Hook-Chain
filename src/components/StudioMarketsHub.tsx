@@ -24,8 +24,8 @@ import {
   deleteFirestoreMarket,
   StudioMarket
 } from '../lib/firebase';
+import { dallasToday } from '../lib/dallasDay';
 import {
-  dallasToday,
   marketTiming,
   marketWebsiteState,
   sortStudioMarkets,

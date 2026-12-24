@@ -68,6 +68,11 @@ export async function startStudioServer(port: number, settings: Record<string, s
   let customers = 0;
   const askAsCustomer = (method: string, at: string, body?: unknown) => send(method, at, body, { "X-Forwarded-For": `10.0.${++customers >> 8}.${customers & 255}` });
 
+  const signIn = async () => {
+    token = (await ask("POST", "/api/admin/login", { pin: PIN })).body.token;
+    assert.ok(token, "signed in to the test server");
+  };
+
   const stop = () => {
     ending = true;
     server.kill();
@@ -79,8 +84,7 @@ export async function startStudioServer(port: number, settings: Record<string, s
       assert.ok(tries < 120, "the server did not start");
       await wait(250);
     }
-    token = (await ask("POST", "/api/admin/login", { pin: PIN })).body.token;
-    assert.ok(token, "signed in to the test server");
+    await signIn();
   } catch (error) {
     stop();
     throw new Error(`${error}\n${log.slice(-1500)}`);
@@ -90,6 +94,8 @@ export async function startStudioServer(port: number, settings: Record<string, s
     base,
     ask,
     askAsCustomer,
+    /** Signs in to the studio again. It is needed once the clock is moved by more than the 12 hours a sign-in lasts. */
+    signIn,
     tell,
     /** What is saved under a path such as "materials/navy". */
     saved: (at: string) => tell({ saved: at }),

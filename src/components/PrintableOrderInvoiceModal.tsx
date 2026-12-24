@@ -9,6 +9,7 @@ import {
   OrderPaymentEntry,
 } from '../lib/orderPayments';
 import { customerRealName } from '../lib/customerName';
+import { dayInWords, placedTime } from '../lib/dallasDay';
 import { emailOnOrder } from '../lib/orderStatusEmail';
 import { CUSTOM_DEPOSIT } from '../lib/registerSale';
 import { bagColour, bagNameFrom, lineNames, orderLines, orderMaterial, ownBagName } from '../lib/saleMaterial';
@@ -90,15 +91,7 @@ export function buildPrintableOrderInvoiceData(
 ): PrintableOrderInvoiceData {
   const norm = normalizeOrderPayments(order);
   const orderId = String(order?.id || order?.orderId || 'HC-ORDER');
-  const rawDate = order?.createdAt || order?.date || new Date().toISOString();
-  const parsedDate = new Date(rawDate);
-  const orderDate = Number.isNaN(parsedDate.getTime())
-    ? String(rawDate)
-    : parsedDate.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
+  const orderDate = dayInWords(placedTime(order) || Date.now());
 
   const customerName = customerRealName(order) || 'Customer';
   const customerEmail = emailOnOrder(order);
@@ -287,15 +280,7 @@ export function buildPrintableOrderInvoiceData(
   }
 
   const formattedPayments = norm.payments.map((p: OrderPaymentEntry, idx) => {
-    const d = p.date ? new Date(p.date) : null;
-    const dateLabel =
-      d && !Number.isNaN(d.getTime())
-        ? d.toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          })
-        : String(p.date || '').slice(0, 10) || orderDate;
+    const dateLabel = dayInWords(p.date) || orderDate;
     return {
       id: String(p.id || `pay_${idx + 1}`),
       date: dateLabel,

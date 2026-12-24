@@ -3,6 +3,7 @@
  * Only so many are open at once, across every leather bag. After that, people join a waitlist and the
  * studio invites them as places open. Shared by the server, the leather page and the admin.
  */
+import { dallasDay } from './dallasDay';
 import { isOrderFinished } from './orderStatus';
 import { parseNeededBy } from './neededBy';
 
@@ -31,11 +32,6 @@ export function formatReadyDate(raw: unknown): string {
   return parseNeededBy(raw)?.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) || '';
 }
 
-/** Today's date in the Dallas studio, written like a ready date so the two can be compared. */
-export function studioToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
-
 interface PreorderBag {
   preorder?: boolean;
   preorderReady?: string;
@@ -45,7 +41,7 @@ interface PreorderBag {
 /** Preorders stop by themselves once the ready date is today or has passed, so nobody is promised an old date. */
 export function takesPreorders(bag: PreorderBag | null | undefined, now: Date = new Date()): boolean {
   const ready = cleanReadyDate(bag?.preorderReady);
-  return Boolean(bag?.preorder && ready && ready > studioToday(now) && Number(bag.price) > 0);
+  return Boolean(bag?.preorder && ready && ready > dallasDay(now) && Number(bag.price) > 0);
 }
 
 /** A preorder takes up a place until the bag is shipped, handed over or cancelled. */
