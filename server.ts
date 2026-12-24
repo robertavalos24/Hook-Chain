@@ -35,7 +35,8 @@ import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from ".
 import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeCustomerEmail, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
-import { cleanLeatherPieceInput, publicLeatherFields, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
+import { cleanLeatherPieceInput, publicLeatherFields, readBuyerToAsk, reviewMaterial, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
+import { HAND_SALES_COLLECTION, HandSaleRefused, isHandSaleId, reviewAskOf, saveHandSale } from "./server/leatherReviews";
 import {
   LEATHER_COLLECTION,
   LEATHER_ORDER_PREFIX,
@@ -1689,6 +1690,10 @@ async function readApprovedReviews(): Promise<any[]> {
 app.get("/api/public/reviews", async (req, res) => {
   try {
     let list = await readApprovedReviews();
+    if (req.query.material === "leather") {
+      const leatherIds = new Set((await readPublicCollectionDocs(LEATHER_COLLECTION)).map((piece) => String(piece.id)));
+      list = list.filter((review) => reviewMaterial(review, leatherIds) !== "crochet");
+    }
     const bagIdFilter = String(req.query.bagId || "").trim();
     const slugFilter = String(req.query.slug || "").trim().toLowerCase();
     if (bagIdFilter || slugFilter) {
@@ -1865,7 +1870,14 @@ function orderReviewPiece(order: any) {
   const bagId = String(order?.bagId || order?.readyMadeBagId || only?.id || "").trim();
   const bagSlug = String(order?.bagSlug || bagName)
     .toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return { bagName, bagId, bagSlug };
+  const material = orderMaterial(order);
+  return { bagName, bagId, bagSlug, ...(material === "crochet" ? {} : { material }) };
+}
+
+/** What a review link is for: an order, or a leather bag that was marked sold by hand (server/leatherReviews.ts). */
+async function findReviewSale(id: string): Promise<any | null> {
+  if (isHandSaleId(id)) return readRecord(HAND_SALES_COLLECTION, id);
+  return id ? findStudioOrderById(id) : null;
 }
 
 // Approved reviews can be read by anyone, so a review never carries its order number.
@@ -1962,7 +1974,7 @@ async function findReviewForOrder(orderKeys: string[]): Promise<any | null> {
 
 app.get("/api/public/review-eligibility/:orderId", reviewLookupLimiter, async (req, res) => {
   try {
-    const order = await findStudioOrderById(String(req.params.orderId || "").trim());
+    const order = await findReviewSale(String(req.params.orderId || "").trim());
     if (!order) return res.status(404).json({ success: false, error: "We couldn’t find that order." });
     const piece = orderReviewPiece(order);
     const existing = await findReviewForOrder([order.id, order.orderId, req.params.orderId]);
@@ -1971,7 +1983,8 @@ app.get("/api/public/review-eligibility/:orderId", reviewLookupLimiter, async (r
       eligible: isOrderReviewable(order) && !existing,
       alreadyReviewed: Boolean(existing),
       bagName: piece.bagName,
-      firstName: customerFirstName(order.customerName)
+      firstName: customerFirstName(order.customerName),
+      leather: piece.material === "leather"
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Unable to check this order right now." });
@@ -2048,7 +2061,7 @@ app.post("/api/public/review-photo", reviewPhotoLimiter, async (req, res) => {
   try {
     if (!reviewPhotoUploadEnabled()) return res.status(503).json({ success: false, error: "Photo upload isn’t available right now." });
     const orderId = String(req.body?.orderId || "").trim();
-    const order = orderId ? await findStudioOrderById(orderId) : null;
+    const order = await findReviewSale(orderId);
     if (!order || !isOrderReviewable(order)) return res.status(400).json({ success: false, error: "Photos can be added once your order is paid." });
     if (await findReviewForOrder([order.id, order.orderId, orderId])) {
       return res.status(409).json({ success: false, error: "A review has already been left for this order." });
@@ -2084,7 +2097,7 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
     if (!customerFirstName) return res.status(400).json({ success: false, error: "Add your first name." });
     if (text.length < 10) return res.status(400).json({ success: false, error: "Write at least a sentence about your bag." });
 
-    const order = await findStudioOrderById(orderId);
+    const order = await findReviewSale(orderId);
     if (!order) return res.status(404).json({ success: false, error: "We couldn’t find that order." });
     if (!isOrderReviewable(order)) return res.status(400).json({ success: false, error: "Reviews open once your order is paid." });
     const existing = await findReviewForOrder([order.id, order.orderId, orderId]);
@@ -2095,9 +2108,7 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
     const reviewId = `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const reviewDoc = sanitizeForFirestore({
       id: reviewId,
-      bagId: piece.bagId,
-      bagName: piece.bagName,
-      bagSlug: piece.bagSlug,
+      ...piece,
       rating,
       customerFirstName,
       text,
@@ -6198,36 +6209,47 @@ app.post("/api/orders/:id/studio-email", requireAdminAuth, async (req, res) => {
   }
 });
 
+/**
+ * Emails an order's buyer a link to leave a review, and notes it on the order. `buyer` is who the studio typed in,
+ * for an order with no email of its own. Null when the email didn't go out.
+ */
+async function askForReview(order: any, buyer: { customerName?: string; customerEmail?: string } = {}): Promise<{ sentAt: string; order: any } | null> {
+  const to = buyer.customerEmail || orderCustomerEmail(order);
+  const built = reviewRequestEmail({ ...order, ...buyer }, emailPhotoUrl(await resolveOrderBagPhotoUrl(order)));
+  const sent = await sendStudioMail({ to, ...built });
+  if (!sent) return null;
+  const sentAt = new Date().toISOString();
+  let saved: any = { ...order, ...buyer, reviewRequestDispatched: true, reviewRequestDispatchedAt: sentAt };
+  try {
+    const { order: updated } = await runStudioOrderPaymentTransaction(String(order.id || order.orderId), (existing) => ({
+      updatedOrder: {
+        ...existing,
+        ...buyer,
+        reviewRequestDispatched: true,
+        reviewRequestDispatchedAt: sentAt,
+        activityLog: [
+          ...(Array.isArray(existing.activityLog) ? existing.activityLog : []),
+          createActivityLogEntry({ action: "details_edited", actor: "Studio Admin", timestamp: sentAt, summary: `Asked ${to} for a review` })
+        ],
+        updatedAt: sentAt
+      }
+    }));
+    saved = updated;
+  } catch (saveErr: any) {
+    console.warn("[Review Request] sent, but saving the date failed:", saveErr?.message || saveErr);
+  }
+  return { sentAt, order: saved };
+}
+
 app.post("/api/orders/:id/review-request", requireAdminAuth, async (req, res) => {
   try {
     const orderId = String(req.params.id || "").trim();
     const order = orderId ? await findStudioOrderById(orderId) : null;
     if (!order) return res.status(404).json({ success: false, error: "Order not found." });
-    const to = orderCustomerEmail(order);
-    if (!to) return res.status(400).json({ success: false, error: "This order has no email address to send to." });
-    const built = reviewRequestEmail(order, emailPhotoUrl(await resolveOrderBagPhotoUrl(order)));
-    const sent = await sendStudioMail({ to, ...built });
-    if (!sent) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
-    const sentAt = new Date().toISOString();
-    let saved: any = { ...order, reviewRequestDispatched: true, reviewRequestDispatchedAt: sentAt };
-    try {
-      const { order: updated } = await runStudioOrderPaymentTransaction(String(order.id || orderId), (existing) => ({
-        updatedOrder: {
-          ...existing,
-          reviewRequestDispatched: true,
-          reviewRequestDispatchedAt: sentAt,
-          activityLog: [
-            ...(Array.isArray(existing.activityLog) ? existing.activityLog : []),
-            createActivityLogEntry({ action: "details_edited", actor: "Studio Admin", timestamp: sentAt, summary: `Asked ${to} for a review` })
-          ],
-          updatedAt: sentAt
-        }
-      }));
-      saved = updated;
-    } catch (saveErr: any) {
-      console.warn("[Review Request] sent, but saving the date failed:", saveErr?.message || saveErr);
-    }
-    return res.json({ success: true, sentAt, order: saved });
+    if (!orderCustomerEmail(order)) return res.status(400).json({ success: false, error: "This order has no email address to send to." });
+    const asked = await askForReview(order);
+    if (!asked) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
+    return res.json({ success: true, ...asked });
   } catch (err: any) {
     console.error("[Review Request] error:", err);
     return res.status(500).json({ success: false, error: "Couldn't send the review request." });
@@ -6237,14 +6259,17 @@ app.post("/api/orders/:id/review-request", requireAdminAuth, async (req, res) =>
 // The front-page review reminder needs to know which orders already have a review.
 // Reviews don't carry order numbers (see review_orders), so the studio reads the links here.
 // Read-only: nothing is sent.
+async function reviewedOrderIds(): Promise<Set<string>> {
+  const db = getFirestoreInstance();
+  const links = db
+    ? (await db.collection(REVIEW_ORDER_COLLECTION).get()).docs.map((doc: any) => doc.data())
+    : (await getStoredDatabase()).reviewOrders || [];
+  return new Set([...links, ...(await readRecords("reviews"))].map((entry: any) => String(entry?.orderId || "")).filter(Boolean));
+}
+
 app.get("/api/admin/reviewed-order-ids", requireAdminAuth, async (_req, res) => {
   try {
-    const db = getFirestoreInstance();
-    const links = db
-      ? (await db.collection(REVIEW_ORDER_COLLECTION).get()).docs.map((doc: any) => doc.data())
-      : (await getStoredDatabase()).reviewOrders || [];
-    const ids = [...links, ...(await readRecords("reviews"))].map((entry: any) => String(entry?.orderId || "")).filter(Boolean);
-    return res.json({ success: true, ids: Array.from(new Set(ids)) });
+    return res.json({ success: true, ids: [...(await reviewedOrderIds())] });
   } catch (err: any) {
     console.error("[Review Reminder] The reviewed orders couldn't be read:", err?.message || err);
     return res.status(500).json({ success: false, error: "Couldn't check which orders have a review. Try again." });
@@ -7250,11 +7275,73 @@ app.get("/api/public/leather-pieces", async (_req, res) => {
 
 app.get("/api/leather-pieces", requireAdminAuth, async (_req, res) => {
   try {
-    const list = sortLeatherPieces(await readRecords("leatherPieces"));
+    const list = await withReviewAsks(sortLeatherPieces(await readRecords("leatherPieces")));
     const db = getFirestoreInstance();
     return res.json({ success: true, data: db ? await withHoldDeposits(db, list) : list });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Couldn’t load the leather bags." });
+  }
+});
+
+// ── Asking who bought a sold bag for a review (server/leatherReviews.ts) ──
+
+/** The order that sold a bag. Null for one marked sold by hand, also when an earlier order for it was cancelled. */
+async function orderThatSold(bag: any): Promise<any | null> {
+  const order = bag.soldOrderId ? await findStudioOrderById(String(bag.soldOrderId)) : null;
+  return order && isOrderReviewable(order) ? order : null;
+}
+
+/** The sold bags with who bought them and whether they were asked. It fails when that can't be read, so nobody is asked twice. */
+async function withReviewAsks(pieces: any[]): Promise<any[]> {
+  if (!pieces.some((piece) => piece.status === "sold-out")) return pieces;
+  const reviewed = await reviewedOrderIds();
+  return Promise.all(
+    pieces.map(async (piece) => {
+      if (piece.status !== "sold-out") return piece;
+      const sale = (await orderThatSold(piece)) || (piece.handSaleId ? await readRecord(HAND_SALES_COLLECTION, piece.handSaleId) : null);
+      return { ...piece, review: reviewAskOf(sale, reviewed) };
+    })
+  );
+}
+
+app.post("/api/leather-pieces/:id/review-request", requireAdminAuth, async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ success: false, error: "The shop’s records couldn’t be reached, so nothing was sent." });
+    const bag = await readRecord(LEATHER_COLLECTION, req.params.id);
+    if (bag?.status !== "sold-out") return res.status(409).json({ success: false, error: "This bag isn’t marked sold any more. Refresh the page." });
+    const order = await orderThatSold(bag);
+    if (order && (await findReviewForOrder([order.id, order.orderId]))) return res.status(409).json({ success: false, error: "This buyer has already left a review." });
+    if (order && orderCustomerEmail(order)) {
+      const asked = await askForReview(order);
+      if (!asked) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
+      return res.json({ success: true, ...asked });
+    }
+
+    const buyer = readBuyerToAsk(req.body);
+    if ("error" in buyer) return res.status(400).json({ success: false, error: buyer.error });
+    if (order) {
+      const asked = await askForReview(order, { customerName: buyer.name, customerEmail: buyer.email });
+      if (!asked) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
+      return res.json({ success: true, ...asked });
+    }
+
+    if (bag.handSaleId && (await findReviewForOrder([bag.handSaleId]))) return res.status(409).json({ success: false, error: "This buyer has already left a review." });
+    // Saved first, so the link in the email always opens
+    const sale = await saveHandSale(db, bag.id, buyer);
+    await followSave(LEATHER_COLLECTION, bag.id, { handSaleId: sale.id }, false);
+    if (!(await sendStudioMail({ to: sale.customerEmail, ...reviewRequestEmail(sale, emailPhotoUrl(sale.bagPhoto)) }))) {
+      return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
+    }
+    const sentAt = new Date().toISOString();
+    // The email is out, so a date that isn't saved doesn't turn this into an error
+    await db.collection(HAND_SALES_COLLECTION).doc(sale.id).update({ reviewRequestDispatchedAt: sentAt })
+      .catch((err: any) => console.warn("[Leather Review] sent, but saving the date failed:", err?.message || err));
+    return res.json({ success: true, sentAt });
+  } catch (err: any) {
+    if (err instanceof HandSaleRefused) return res.status(409).json({ success: false, error: err.message });
+    console.error("[Leather Review] error:", err);
+    return res.status(500).json({ success: false, error: "Couldn’t send the review request." });
   }
 });
 
@@ -7342,6 +7429,8 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
         if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
         if (existing.soldAt) piece.soldAt = existing.soldAt;
         if (existing.holdId && piece.status === "on-hold") piece.holdId = existing.holdId;
+        // Who bought it goes when the bag is for sale again, so the next buyer isn't taken for this one
+        if (existing.handSaleId && piece.status === "sold-out") piece.handSaleId = existing.handSaleId;
         // A page opened before these boxes existed doesn't send them, and must not clear them.
         if (piece.preorder === undefined && existing.preorder !== undefined) {
           piece.preorder = existing.preorder;

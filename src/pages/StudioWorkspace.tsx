@@ -153,8 +153,8 @@ import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { PricesPage, type TypedPrices } from '../components/PricesPage';
-import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
-import ReviewRequestList from '../components/ReviewRequestList';
+import type { StudioReviewItem } from '../components/StudioReviewsManager';
+import StudioReviewsPage from '../components/StudioReviewsPage';
 import SignInRanOutNotice from '../components/SignInRanOutNotice';
 import UnsavedSalesNotice from '../components/UnsavedSalesNotice';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
@@ -2367,7 +2367,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab: CUSTOMERS */}
         {activeTab === 'leather' && (
           <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
-            <LeatherPiecesManager showToast={showToast} focusId={leatherFocusId} />
+            <LeatherPiecesManager showToast={showToast} focusId={leatherFocusId} onOrderUpdated={mergeUpdatedOrder} />
             <PreorderDesk showToast={showToast} />
             <LeatherSignups />
           </div>
@@ -3622,21 +3622,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Tab: REVIEWS (Sales -> Reviews) */}
         {activeTab === 'reviews' && (
-          <div className="p-6 sm:p-8 max-w-7xl space-y-6">
-            <ReviewRequestList
-              orders={orders.filter((o) => !isDonationRow(o))}
-              onOpenOrder={(order) => setEditOrderModalTarget(order)}
-              onOrderUpdated={mergeUpdatedOrder}
-              showToast={showToast}
-            />
-            <StudioReviewsManager
-              readyMadeBags={readyMadeBags}
-              recipes={recipes}
-              initialReviews={studioReviews}
-              onReviewsChange={setStudioReviews}
-              showToast={showToast}
-            />
-          </div>
+          <StudioReviewsPage
+            orders={orders.filter((o) => !isDonationRow(o))}
+            onOpenOrder={(order) => setEditOrderModalTarget(order)}
+            onOrderUpdated={mergeUpdatedOrder}
+            readyMadeBags={readyMadeBags}
+            recipes={recipes}
+            reviews={studioReviews}
+            onReviewsChange={setStudioReviews}
+            showToast={showToast}
+          />
         )}
 
         {/* Tab 6: POS REGISTER (Market & Studio Sales) */}

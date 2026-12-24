@@ -17,6 +17,8 @@ import { getBagSlug, slugifyBagName } from '../lib/shopBag';
 import { auth, collection, db, onAuthStateChanged, onSnapshot } from '../lib/firebase';
 import { normalizeStudioReview, normalizeStudioReviewList } from '../lib/studioReviews';
 import { readReply } from '../lib/studioSave';
+import { leatherBagName, reviewMaterial, type LeatherPiece } from '../lib/leatherPieces';
+import { MATERIAL_LABEL, matchesMaterial, type MaterialFilter } from '../lib/saleMaterial';
 import { optimizeCloudinaryUrl, validateDirectImageUrl } from '../utils/cloudinary';
 
 export interface StudioReviewItem {
@@ -28,6 +30,7 @@ export interface StudioReviewItem {
   rating: number;
   text: string;
   photoUrl?: string;
+  material?: string;
   approved: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -36,6 +39,9 @@ export interface StudioReviewItem {
 interface StudioReviewsManagerProps {
   readyMadeBags: any[];
   recipes: any[];
+  leatherPieces?: LeatherPiece[];
+  /** Crochet, leather or both, from the switch at the top of the page. */
+  material?: MaterialFilter;
   initialReviews?: StudioReviewItem[];
   onReviewsChange?: (reviews: StudioReviewItem[]) => void;
   showToast: (msg: string, tone?: 'success' | 'error') => void;
@@ -49,6 +55,8 @@ const REVIEW_NOT_DELETED = "The review wasn't deleted. Check your connection and
 export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
   readyMadeBags,
   recipes,
+  leatherPieces = [],
+  material = 'all',
   initialReviews = [],
   onReviewsChange,
   showToast,
@@ -194,6 +202,11 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
       }
     });
 
+    leatherPieces.forEach((piece) => {
+      const bagName = leatherBagName(piece);
+      map.set(`lp:${piece.id}`, { key: `lp:${piece.id}`, bagId: piece.id, bagName, bagSlug: slugifyBagName(bagName), group: 'Leather bags' });
+    });
+
     // Ensure foundational silhouettes are always selectable
     const defaults = ['Sam Clutch', 'Chelsea', 'Ella B'];
     defaults.forEach((dName) => {
@@ -212,7 +225,18 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     });
 
     return Array.from(map.values());
-  }, [readyMadeBags, recipes]);
+  }, [readyMadeBags, recipes, leatherPieces]);
+
+  const leatherIds = useMemo(() => new Set(leatherPieces.map((piece) => piece.id)), [leatherPieces]);
+  const ofMaterial = useMemo(
+    () => normalizeStudioReviewList(reviews).filter((review) => matchesMaterial(reviewMaterial(review, leatherIds), material)),
+    [reviews, leatherIds, material]
+  );
+  // A bag picked under one kind isn't in the other's list.
+  useEffect(() => setBagFilter('all'), [material]);
+
+  const whereItShows = (review: StudioReviewItem) =>
+    reviewMaterial(review, leatherIds) === 'crochet' ? "It shows on the bag's page." : 'It shows on the leather page.';
 
   const handleOpenAddModal = () => {
     setEditingReview(null);
@@ -337,7 +361,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
         editingReview
           ? 'Review saved.'
           : savedReview.approved !== false
-            ? "Review added. It shows on the bag's page."
+            ? `Review added. ${whereItShows(savedReview)}`
             : 'Review added. It stays hidden until you approve it.'
       );
     } catch {
@@ -362,7 +386,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
       const next = reviews.map((r) => (r.id === rev.id ? saved : r));
       setReviews(next);
       if (onReviewsChange) onReviewsChange(next);
-      showToast("Review approved. It now shows on the bag's page.");
+      showToast(`Review approved. ${whereItShows(saved)}`);
     } catch {
       showToast(REVIEW_NOT_APPROVED, 'error');
     }
@@ -394,7 +418,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
   };
 
   const filteredReviews = useMemo(() => {
-    return normalizeStudioReviewList(reviews).filter((r) => {
+    return ofMaterial.filter((r) => {
       if (bagFilter !== 'all' && r.bagSlug !== bagFilter && r.bagId !== bagFilter) {
         return false;
       }
@@ -405,17 +429,17 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
       }
       return true;
     });
-  }, [reviews, bagFilter, searchQuery]);
+  }, [ofMaterial, bagFilter, searchQuery]);
 
   const uniqueBagFilters = useMemo(() => {
     const map = new Map<string, string>();
-    normalizeStudioReviewList(reviews).forEach((r) => {
+    ofMaterial.forEach((r) => {
       if (r.bagSlug && r.bagName) {
         map.set(r.bagSlug, r.bagName);
       }
     });
     return Array.from(map.entries());
-  }, [reviews]);
+  }, [ofMaterial]);
 
   return (
     <div className="space-y-6">
@@ -427,7 +451,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               Buyer reviews
             </h3>
             <p className="text-xs text-stone-500 mt-1">
-              Reviews from your buyers. Each one shows on its bag's page in the shop.
+              Reviews from your buyers. Each one shows on its bag's page in the shop, or on the leather page.
             </p>
           </div>
           <button
@@ -458,7 +482,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
             onChange={(e) => setBagFilter(e.target.value)}
             className="px-3.5 py-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl text-xs font-medium text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
           >
-            <option value="all">All bags ({reviews.length})</option>
+            <option value="all">All bags ({ofMaterial.length})</option>
             {uniqueBagFilters.map(([slug, name]) => (
               <option key={slug} value={slug}>
                 {name}
@@ -522,11 +546,13 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               <Star size={18} />
             </div>
             <div className="font-serif text-base text-[#1C1917]">
-              {reviews.length === 0 ? 'No reviews yet' : 'No reviews match'}
+              {ofMaterial.length === 0 ? (reviews.length && material !== 'all' ? `No ${material} reviews yet` : 'No reviews yet') : 'No reviews match'}
             </div>
             <p className="text-xs text-stone-500 max-w-md mx-auto">
-              {reviews.length === 0
-                ? "Add a buyer's review and pick the bag it's for. A bag with no reviews shows no reviews section in the shop."
+              {ofMaterial.length === 0
+                ? material === 'leather'
+                  ? 'Reviews from leather buyers show here. Once you approve one, it shows on the leather page.'
+                  : "Add a buyer's review and pick the bag it's for. A bag with no reviews shows no reviews section in the shop."
                 : 'Try another search, or choose another bag.'}
             </p>
           </div>
@@ -534,6 +560,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
           <div className="divide-y divide-stone-100">
             {filteredReviews.map((rev) => {
               const slug = rev.bagSlug || slugifyBagName(rev.bagName || '');
+              const kind = reviewMaterial(rev, leatherIds);
               const photo = typeof rev.photoUrl === 'string' ? rev.photoUrl : '';
               return (
                 <div
@@ -574,7 +601,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                           ))}
                         </div>
                         <a
-                          href={`/boutique/${slug}`}
+                          href={kind === 'crochet' ? `/boutique/${slug}` : '/leather'}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 hover:bg-teal-50 text-stone-700 hover:text-[#7A5D33] border border-stone-200/80 transition-colors"
@@ -582,6 +609,9 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                           <span>{rev.bagName}</span>
                           <ExternalLink size={10} />
                         </a>
+                        {kind !== 'crochet' && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#EFE5D3]/60 text-[#6B4423] border-[#8E663A]/30">{MATERIAL_LABEL[kind]}</span>
+                        )}
                         {rev.approved ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                             <CheckCircle2 size={10} />
@@ -814,7 +844,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   className="w-4 h-4 accent-[#7A5D33] rounded"
                 />
                 <span className="text-stone-700 font-medium">
-                  Show this review on the bag's page
+                  Show this review to shoppers
                 </span>
               </label>
 

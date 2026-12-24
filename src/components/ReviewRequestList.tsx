@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, Search } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { readReply, whyNotSent } from '../lib/studioSave';
+import { MATERIAL_LABEL, matchesMaterial, orderMaterial, type MaterialFilter } from '../lib/saleMaterial';
 import {
   buildReviewRequests,
   type ReviewRequestBag,
@@ -11,6 +12,8 @@ import {
 
 interface ReviewRequestListProps {
   orders: any[];
+  /** Crochet, leather or both, from the switch at the top of the page. */
+  material?: MaterialFilter;
   onOpenOrder: (order: any) => void;
   /** Called with the saved order after a request is sent. */
   onOrderUpdated: (order: any) => void;
@@ -58,7 +61,7 @@ function StatusBadge({ status, sentAt }: { status: ReviewRequestStatus; sentAt: 
  * Who has been asked for a review and who hasn't, one entry per buyer.
  * Nothing is emailed until the studio presses Send and confirms.
  */
-export default function ReviewRequestList({ orders, onOpenOrder, onOrderUpdated, showToast }: ReviewRequestListProps) {
+export default function ReviewRequestList({ orders, material = 'all', onOpenOrder, onOrderUpdated, showToast }: ReviewRequestListProps) {
   // Null until loaded. Sending waits for it, so a buyer who already left a review isn't asked again.
   const [reviewedIds, setReviewedIds] = useState<Set<string> | null>(null);
   const [reviewedError, setReviewedError] = useState(false);
@@ -89,12 +92,12 @@ export default function ReviewRequestList({ orders, onOpenOrder, onOrderUpdated,
   }, [reviewedAttempt]);
 
   const buyers = useMemo(() => {
-    const current = orders.map((order) => {
+    const current = orders.filter((order) => matchesMaterial(orderMaterial(order), material)).map((order) => {
       const sentAt = justSent[String(order?.id || order?.orderId)];
       return sentAt && !order.reviewRequestDispatchedAt ? { ...order, reviewRequestDispatchedAt: sentAt } : order;
     });
     return buildReviewRequests(current, reviewedIds || new Set());
-  }, [orders, justSent, reviewedIds]);
+  }, [orders, material, justSent, reviewedIds]);
 
   const matching = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
@@ -190,6 +193,11 @@ export default function ReviewRequestList({ orders, onOpenOrder, onOrderUpdated,
                     <button type="button" onClick={() => onOpenOrder(bag.order)} className="min-h-[44px] min-w-0 text-left text-xs text-stone-700 hover:underline cursor-pointer">
                       {bag.bagName}
                       {bag.finishedAt && <span className="text-stone-500">, {bag.finishedHow} {shortDate(bag.finishedAt)}</span>}
+                      {bag.material !== 'crochet' && (
+                        <span className="ml-2 px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap bg-[#EFE5D3]/60 text-[#6B4423] border-[#8E663A]/30" data-testid={`review-request-material-${bag.id}`}>
+                          {MATERIAL_LABEL[bag.material]}
+                        </span>
+                      )}
                     </button>
                     <span className="flex items-center gap-3">
                       {buyer.bags.length > 1 && <StatusBadge status={bag.status} sentAt={bag.sentAt} />}

@@ -19,8 +19,8 @@ const Stars: React.FC<{ value: number; size: number }> = ({ value, size }) => (
   </span>
 );
 
-/** Approved buyer reviews for one bag. Renders nothing when there are none. */
-export default function ProductReviews({ reviews }: { reviews: ProductReviewItem[] }) {
+/** Approved buyer reviews: for one bag, or with `namesBags` for several, each saying which. Renders nothing when there are none. */
+export default function ProductReviews({ reviews, namesBags = false }: { reviews: ProductReviewItem[]; namesBags?: boolean }) {
   // Tapping a review photo opens it full size
   const [openPhoto, setOpenPhoto] = useState<{ url: string; name: string } | null>(null);
   useBodyScrollLock(Boolean(openPhoto));
@@ -61,6 +61,7 @@ export default function ProductReviews({ reviews }: { reviews: ProductReviewItem
                   <Stars value={stars} size={14} />
                   <span className="text-[13px] font-medium text-[#1C1814]">{rev.customerFirstName}</span>
                 </div>
+                {namesBags && rev.bagName && <p className="text-[13px] text-[#6B5D4F]">{rev.bagName}</p>}
                 <p className="text-[15px] text-[#4A4037] leading-relaxed">{rev.text}</p>
               </div>
               {rev.photoUrl && img && (
