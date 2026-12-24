@@ -1,7 +1,7 @@
 /**
  * Checks small rules the whole studio shares: how an amount is written, how many of a bag are ready
  * to sell, which pop-up the Escape key closes, what the page says when a save also emails the
- * customer, and where the studio's short addresses lead.
+ * customer, where the studio's short addresses lead, and that a tap always counts.
  *
  * Run: npx tsx scripts/verify-studio-basics.ts
  */
@@ -274,5 +274,11 @@ for (const path of ["/", "", "/boutique", "/find-us", "/leather", "/admin", "/ad
 }
 assert.strictEqual(htmlStatusForPath("/orders/HC-1001"), 200, "a customer's order page is still a page");
 assert.strictEqual(htmlStatusForPath("/refund"), 404);
+
+// ---- Taps: nothing switches them off for the whole page, such as while it scrolls ----
+const rules = [...`${readFileSync("index.html", "utf8")}${readFileSync("src/index.css", "utf8")}`.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+const tapsOff = rules.filter(([, , says]) => /pointer-events:\s*none/.test(says)).flatMap(([, names]) => names.split(",").map((name) => name.trim()));
+assert.ok(tapsOff.length > 0, "the rules are found");
+assert.deepStrictEqual(tapsOff.filter((name) => /(^|\s)(html|body|\*)\S*$/.test(name)), [], "a tap counts while the page is still moving");
 
 console.log("Studio basics: all checks passed.");

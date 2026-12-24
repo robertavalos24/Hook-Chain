@@ -354,4 +354,4 @@ async function run() {
   console.log("Card payment checks passed");
 }
 
-await run(); // a check that waits for something that never comes fails, where run().then(…) would end without a word
+await run();

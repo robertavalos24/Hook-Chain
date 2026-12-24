@@ -295,7 +295,4 @@ async function main() {
   console.log("Admin Firestore session checks passed.");
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+await main();

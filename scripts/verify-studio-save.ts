@@ -303,7 +303,4 @@ async function main() {
   console.log("studio save checks passed");
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+await main();

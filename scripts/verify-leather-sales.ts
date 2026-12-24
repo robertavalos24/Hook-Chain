@@ -284,7 +284,4 @@ async function run() {
   console.log("Leather sales checks passed.");
 }
 
-run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+await run();
