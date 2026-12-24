@@ -145,6 +145,7 @@ const SAVES: Save[] = [
   ["delete a bag kept under another name", "DELETE", "/api/ready-made/older-bag", undefined, "materials/doc7"],
   ["delete a material", "DELETE", "/api/materials/yarn", undefined, "materials/yarn"],
   ["add a recipe", "PUT", "/api/recipes/r2", { id: "r2", name: "Ella B", status: "Published", retailPrice: 120 }, "recipes/r2"],
+  ["prices of a bag", "PUT", "/api/price-list", { changes: [{ kind: "style", id: "r1", was: 140, now: 150 }, { kind: "style", id: "r5", was: 90, now: 95 }] }, "recipes/doc5 recipes/r1"],
   ["edit a recipe", "PUT", "/api/recipes/r1", { name: "Chelsea 2" }, "recipes/r1"],
   ["delete a recipe", "DELETE", "/api/recipes/r1", undefined, "recipes/R1 recipes/r1"],
   ["delete a recipe kept under another name", "DELETE", "/api/recipes/r5", undefined, "recipes/doc5"],
@@ -178,6 +179,7 @@ const SAVES: Save[] = [
   ["the story", "POST", "/api/config/story", { makerPhotoUrl: PHOTO, testimonials: [] }, "settings/story"],
   ["the deposit", "POST", "/api/config/general", { depositPercent: 40 }, "settings/general"],
   ["the price builder", "POST", "/api/config/price-builder", { hourlyRate: 20 }, "settings/general settings/priceBuilder"],
+  ["quotes use the shop's prices", "POST", "/api/price-list/use-in-quotes", {}, "settings/priceBuilder"],
   ["add an order step", "POST", "/api/commission-steps", { id: "s3", title: "Tassel", options: [] }, "commissionSteps/s3"],
   ["add an order step from an older page, which gives it no id", "POST", "/api/commission-steps", { title: "Tassel", options: [] }, "commissionSteps/new_1"],
   ["edit an order step", "PUT", "/api/commission-steps/s1", { title: "Straps" }, "commissionSteps/s1"],
@@ -207,7 +209,7 @@ const SAVES: Save[] = [
 const LISTS = [
   "/api/db/state", "/api/orders", "/api/bookkeeping", "/api/donations", "/api/materials", "/api/bags", "/api/recipes", "/api/markets", "/api/reviews",
   "/api/admin/reviewed-order-ids", "/api/quotes", "/api/config/socials", "/api/config/hero", "/api/config/story", "/api/config/shipping", "/api/config/general",
-  "/api/config/price-builder", "/api/commission-steps", "/api/variations", "/api/waitlists", "/api/leather-pieces",
+  "/api/config/price-builder", "/api/price-list", "/api/commission-steps", "/api/variations", "/api/waitlists", "/api/leather-pieces",
   "/api/leather-preorders", "/api/leather-signups", "/api/crochet-signups", "/api/discount-codes", "/api/db/backups"
 ];
 /** What customers read. The shop stays open while the records can't be read. */

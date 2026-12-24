@@ -62,6 +62,8 @@ import { ringUp } from "./server/registerSales";
 import { addEntry, bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
 import { changeItem, deleteMaterial, deleteRecipe, isWhole, saveItem } from "./server/catalog";
 import { customStyles, priceCustomBag, yarnColours } from "./server/customBags";
+import { savePrices } from "./server/priceList";
+import { priceList, quoteDifferences, readPriceChanges, withShopPrices } from "./src/lib/priceList";
 import { isEntryOfOrder } from "./src/lib/orderEntries";
 import {
   inviteFromWaitlist,
@@ -4571,7 +4573,7 @@ async function loadStudioPriceBuilderConfig() {
   if ((normalized.hourlyRate === null || normalized.hourlyRate === undefined) && generalLaborRate !== null) {
     normalized.hourlyRate = generalLaborRate;
   }
-  return normalized;
+  return normalized.followsShop ? withShopPrices(normalized, priceList(catalogRecipes, await readRecords("materials"), await readOrderSteps())) : normalized;
 }
 
 app.get("/api/config/price-builder", requireAdminAuth, async (req, res) => {
@@ -4593,7 +4595,7 @@ app.get("/api/config/price-builder", requireAdminAuth, async (req, res) => {
 
 app.post("/api/config/price-builder", requireAdminAuth, async (req, res) => {
   try {
-    const normalized = normalizePriceBuilderConfig(req.body || {}, await readRecords("recipes"));
+    const { yarns: _yarns, ...normalized } = normalizePriceBuilderConfig(req.body || {}, await readRecords("recipes"));
     const laborRate = normalized.hourlyRate;
     await saveSettings({
       priceBuilder: sanitizeForFirestore(normalized),
@@ -4607,6 +4609,46 @@ app.post("/api/config/price-builder", requireAdminAuth, async (req, res) => {
   } catch (err: any) {
     console.error("Error saving price builder config:", err);
     return res.status(500).json({ error: err.message || "Failed to save pricing settings" });
+  }
+});
+
+// ==========================================
+// The Prices page: every price of a custom bag, and one save for all of them
+// ==========================================
+app.get("/api/price-list", requireAdminAuth, async (_req, res) => {
+  try {
+    const [recipes, materials, steps, savedQuotePrices] = await Promise.all([readRecords("recipes"), readRecords("materials"), readOrderSteps(), readSettings("priceBuilder")]);
+    const list = priceList(recipes, materials, steps);
+    const quotes = normalizePriceBuilderConfig(Object.keys(savedQuotePrices).length ? savedQuotePrices : DEFAULT_PRICE_BUILDER_CONFIG, recipes);
+    return res.json({ success: true, data: { ...list, quotes: { followsShop: Boolean(quotes.followsShop), differences: quotes.followsShop ? [] : quoteDifferences(quotes, list) } } });
+  } catch (err: any) {
+    console.error("[Prices] They couldn't be read:", err?.message || err);
+    return res.status(500).json({ success: false, error: "Couldn't load the prices. Try again." });
+  }
+});
+
+app.put("/api/price-list", requireAdminAuth, async (req, res) => {
+  try {
+    const changes = readPriceChanges(req.body?.changes);
+    if (!changes) return res.status(400).json({ success: false, error: "One of these prices can't be used. Check them and save again." });
+    const db = getFirestoreInstance();
+    for (const { place, id, fields } of await savePrices(db, readRecord, changes)) await followSave(place, id, fields, false);
+    return res.json({ success: true });
+  } catch (err: any) {
+    if (err?.statusCode === 409) return res.status(409).json({ success: false, error: err.message });
+    console.error("[Prices] Not saved:", err?.message || err);
+    return res.status(500).json({ success: false, error: "The prices weren't saved. Try again." });
+  }
+});
+
+/** From now on "Quote a price" uses the shop's prices. Quotes that are saved keep theirs. */
+app.post("/api/price-list/use-in-quotes", requireAdminAuth, async (_req, res) => {
+  try {
+    await saveSettings({ priceBuilder: { followsShop: true, updatedAt: new Date().toISOString() } });
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Prices] Quotes don't use them yet:", err?.message || err);
+    return res.status(500).json({ success: false, error: "That wasn't saved. Try again." });
   }
 });
 

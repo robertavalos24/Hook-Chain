@@ -17,6 +17,13 @@ export function isAlwaysIncludedYarn(name: unknown): boolean {
   return String(name || '').toLowerCase().includes('beige');
 }
 
+/** A yarn colour customers can pick for a custom bag: no hardware, and no bag that is filed under yarn. */
+export function isYarnColour(item: any): boolean {
+  const name = String(item?.name || '').trim().toLowerCase();
+  const isYarn = String(item?.category || '').toLowerCase() === 'yarn' || String(item?.yarnType || '').toLowerCase().includes('yarn');
+  return isYarn && !name.startsWith('chelsea -') && !name.startsWith('sam -') && !name.includes('ready-made');
+}
+
 /** An amount in dollars, to the cent. Empty, text or below zero counts as $0. */
 export function amountOf(amount: unknown): number {
   const n = Number(amount);

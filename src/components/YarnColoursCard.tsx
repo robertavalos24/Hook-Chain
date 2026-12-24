@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Palette, Plus } from 'lucide-react';
-import { yarnSurchargeFor } from '../lib/yarnPricing';
+import { isYarnColour, yarnSurchargeFor } from '../lib/yarnPricing';
 
 interface Props {
   materials: any[];
@@ -8,22 +8,13 @@ interface Props {
   onAdd: () => void;
 }
 
-const isYarn = (m: any) => {
-  if (!m) return false;
-  const cat = String(m.category || '').toLowerCase();
-  const yType = String(m.yarnType || '').toLowerCase();
-  const name = String(m.name || '').trim().toLowerCase();
-  if (!(cat === 'yarn' || yType.includes('yarn'))) return false;
-  return !(name.startsWith('chelsea -') || name.startsWith('sam -') || name.includes('ready-made'));
-};
-
 /**
  * The yarn colours customers can pick on the custom order page.
  * Amounts aren't counted: every colour listed here can be ordered.
  */
 export default function YarnColoursCard({ materials, onEdit, onAdd }: Props) {
   const yarns = useMemo(
-    () => materials.filter(isYarn).sort((a, b) => String(a.name).localeCompare(String(b.name))),
+    () => materials.filter(isYarnColour).sort((a, b) => String(a.name).localeCompare(String(b.name))),
     [materials]
   );
   // Two colours with the same name both show on the custom order page, which

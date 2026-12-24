@@ -43,7 +43,7 @@ import {
   Menu
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { Ticket, Briefcase } from 'lucide-react';
+import { Ticket, Briefcase, Tag } from 'lucide-react';
 import DiscountCodesManager from '../components/DiscountCodesManager';
 import LeatherSignups from '../components/LeatherSignups';
 import CrochetSignups from '../components/CrochetSignups';
@@ -152,6 +152,7 @@ import YarnColoursCard from '../components/YarnColoursCard';
 import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
+import { PricesPage, type TypedPrices } from '../components/PricesPage';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
 import ReviewRequestList from '../components/ReviewRequestList';
 import SignInRanOutNotice from '../components/SignInRanOutNotice';
@@ -234,17 +235,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
   const [leatherFocusId, setLeatherFocusId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather' | 'prices'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get('tab') as any;
-      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'customers', 'pos', 'bookkeeping', 'settings', 'discounts', 'leather'].includes(tabParam)) {
+      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'customers', 'pos', 'bookkeeping', 'settings', 'discounts', 'leather', 'prices'].includes(tabParam)) {
         return tabParam;
       }
     }
     return 'dashboard';
   });
+
+  // Prices typed on the Prices page and not saved yet
+  const [typedPrices, setTypedPrices] = useState<TypedPrices>({});
 
   // Bookkeeping fiscal records (Single source of truth: Firestore)
   const [bookkeepingRecords, setBookkeepingRecords] = useState<BookkeepingRecord[]>([]);
@@ -2094,6 +2098,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               { id: 'customers', label: 'Customers', Icon: Users, testId: 'sidebar-customers-tab' },
               { id: 'reviews', label: 'Reviews', Icon: Star, testId: 'sidebar-reviews-tab' },
               { id: 'money', label: 'Money', Icon: DollarSign, testId: 'nav-money-dashboard' },
+              { id: 'prices', label: 'Prices', Icon: Tag, testId: 'sidebar-prices-tab' },
             ];
             const tools: NavItem[] = [
               { id: 'kanban', label: 'Production board', Icon: Kanban },
@@ -2190,6 +2195,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {activeTab === 'kanban' && 'Production board'}
               {activeTab === 'materials' && 'Yarn colours & supplies'}
               {activeTab === 'recipes' && 'Custom order styles'}
+              {activeTab === 'prices' && 'Prices'}
               {activeTab === 'ready-made' && 'Ready-made bags'}
               {activeTab === 'markets' && 'Markets & pop-ups'}
               {activeTab === 'reviews' && 'Reviews'}
@@ -3431,6 +3437,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 showToast={showToast}
               />
             </div>
+          </div>
+        )}
+
+        {activeTab === 'prices' && (
+          <div className="p-4 sm:p-8 max-w-7xl">
+            <PricesPage typed={typedPrices} setTyped={setTypedPrices} onSaved={fetchStudioState} showToast={showToast} />
           </div>
         )}
 

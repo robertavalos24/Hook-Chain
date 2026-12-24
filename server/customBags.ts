@@ -3,18 +3,15 @@
  * choices a customer made. The public list and the checkout both go by it, so they always agree.
  */
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "../src/lib/constants";
-import { asInShop, called, firstChoice, withoutThe } from "../src/lib/customStyles";
+import { asInShop, called, firstChoice, isHandleOnly, withoutThe } from "../src/lib/customStyles";
 import { normalizePublicImageUrl, stripBagNameArticle } from "../src/lib/publicMedia";
 import { isItemPublished } from "../src/lib/publishedFilter";
-import { amountOf, isExtraCostYarn, yarnSurchargeFor } from "../src/lib/yarnPricing";
-
-/** Handles and straps are kept among the styles, but they aren't bags. */
-const HANDLE = /^(top|braided) handle$|strap only|handle only|i cord handle/i;
+import { amountOf, isExtraCostYarn, isYarnColour, yarnSurchargeFor } from "../src/lib/yarnPricing";
 
 /** The styles customers can order, with their sizes. A style that has no price yet isn't for sale. */
 export function customStyles(records: any[]) {
   return records
-    .filter((record) => isItemPublished(record) && withoutThe(record.name) && !HANDLE.test(String(record.name).trim()))
+    .filter((record) => isItemPublished(record) && withoutThe(record.name) && !isHandleOnly(record.name))
     .map(asInShop)
     .filter((style) => style.retailPrice > 0)
     .map((style) => {
@@ -90,11 +87,7 @@ const COLOURS: Record<string, { hex: string; isAnimalPrint?: boolean }> = {
 /** The yarn colours customers can choose, and what each adds. What the studio paid and has left of them stays private. */
 export function yarnColours(items: any[]) {
   const colours = items
-    .filter((item) => {
-      const name = String(item?.name || "").trim().toLowerCase();
-      const isYarn = String(item?.category || "").toLowerCase() === "yarn" || String(item?.yarnType || "").toLowerCase().includes("yarn");
-      return isYarn && !name.startsWith("chelsea -") && !name.startsWith("sam -") && !name.includes("ready-made");
-    })
+    .filter(isYarnColour)
     .map((item) => {
       const typed = String(item.name || "").trim();
       const lowName = typed.toLowerCase();
