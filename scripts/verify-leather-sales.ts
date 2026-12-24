@@ -272,7 +272,8 @@ async function run() {
   assert.deepEqual(orderRowNextStep(paid), { kind: "ship", label: "Ship order" });
   assert.ok(!orderMenuEntries(paid).some((entry) => entry.action === "tracking"), "Ship order already opens the tracking box");
   assert.deepEqual(boardNextStep({ ...paid, fulfillmentMethod: "pickup", deliveryMethod: "pickup" }), { label: "Ready for pickup", status: "Pickup" });
-  assert.deepEqual(boardNextStep(oldCrochet), { label: "Start crocheting", status: "Crocheting" });
+  assert.deepEqual(boardNextStep(oldCrochet), { label: "Mark shipped", status: "Shipped" }, "a crochet bag from the shop is made already too");
+  assert.deepEqual(boardNextStep({ ...oldCrochet, id: "comm_1", source: "" }), { label: "Start crocheting", status: "Crocheting" }, "a custom one isn't");
 
   // ── Emails ──
   for (const mail of [orderConfirmationEmail(leather, { isCustom: false }), thankYouEmail(leather), careGuideEmail(leather)]) {

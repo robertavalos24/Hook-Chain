@@ -5,11 +5,11 @@
  */
 import { isDonatedBag, isOrderFinished } from './orderStatus';
 import { normalizeOrderPayments } from './orderPayments';
-import { buildDueOrders, describeDue } from './studioTodo';
+import { buildDueOrders, describeDue, isReadyMadeOrder } from './studioTodo';
 import { orderFinishedDate } from './reviewReminders';
 import { shortDollars } from './money';
 import { bagColour, bagNameFrom, cleanBagName, orderMaterial } from './saleMaterial';
-import { howSold, orderDelivery, readyMadePayLink, tookItHome, unnamedBag, unpaidPayLink } from './salePlace';
+import { howSold, orderDelivery, tookItHome, unnamedBag, unpaidPayLink } from './salePlace';
 import { customerLabel } from './customerName';
 import { displayOrderNumber } from './orderNumber';
 import { isHeldOwing } from './heldBags';
@@ -146,10 +146,13 @@ export function boardFlags(order: any, today: Date = new Date()): BoardFlag[] {
   return flags;
 }
 
-/** A leather bag, and a bag from the shop paid by pay link, is made already, so its order goes straight to shipping or pickup. */
+/** A leather bag, or a crochet bag from the shop: nobody has to crochet it for this order. */
+const isMadeBag = (order: any) => orderMaterial(order) === 'leather' || isReadyMadeOrder(order);
+
+/** A new order for a bag that is made already, with nothing left to wait for: it goes straight to shipping or pickup. */
 export function isAlreadyMade(order: any): boolean {
   if (boardColumnFor(order) !== 'pending' || isOnHold(order) || unpaidPayLink(order) || isHeldOwing(order)) return false;
-  return orderMaterial(order) === 'leather' || readyMadePayLink(order);
+  return isMadeBag(order);
 }
 
 /** The card's one button. It moves the card to the next column; a bag that is made already skips the making. */
@@ -157,7 +160,7 @@ export function boardNextStep(order: any): BoardStep | null {
   const pickup = isForPickup(order);
   switch (isAlreadyMade(order) ? 'in_production' : boardColumnFor(order)) {
     case 'pending':
-      if (isOnHold(order)) return { label: 'Back to crocheting', status: 'Crocheting' };
+      if (isOnHold(order)) return isMadeBag(order) ? { label: 'Take off hold', status: 'Placed' } : { label: 'Back to crocheting', status: 'Crocheting' };
       // Nothing is sold until a pay link is paid, and a held bag waits for the rest of its price.
       return unpaidPayLink(order) || isHeldOwing(order) ? null : { label: 'Start crocheting', status: 'Crocheting' };
     case 'in_production':
@@ -170,16 +173,17 @@ export function boardNextStep(order: any): BoardStep | null {
   }
 }
 
-/** Undoes a move made by mistake. */
+/** Undoes a move made by mistake. A bag that was made already never was in Crocheting, so it goes back to New. */
 export function boardPreviousStep(order: any): BoardStep | null {
+  const toNew = { label: `Move back to ${BOARD_COLUMN_TITLES.pending}`, status: 'Placed' };
   switch (boardColumnFor(order)) {
     case 'in_production':
-      return { label: `Move back to ${BOARD_COLUMN_TITLES.pending}`, status: 'Placed' };
+      return toNew;
     case 'ready_fulfillment':
-      return { label: `Move back to ${BOARD_COLUMN_TITLES.in_production}`, status: 'Crocheting' };
+      return isMadeBag(order) ? toNew : { label: `Move back to ${BOARD_COLUMN_TITLES.in_production}`, status: 'Crocheting' };
     case 'completed':
       // A sale over the counter was never on its way.
-      if (tookItHome(order)) return { label: `Move back to ${BOARD_COLUMN_TITLES.pending}`, status: 'Placed' };
+      if (tookItHome(order)) return toNew;
       return { label: `Move back to ${BOARD_COLUMN_TITLES.ready_fulfillment}`, status: isForPickup(order) ? 'Pickup' : 'Shipped' };
     default:
       return null;
