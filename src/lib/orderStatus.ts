@@ -15,6 +15,9 @@ const wasSold = (order: any): boolean =>
   !['', 'manual_studio'].includes(order.source || '') ||
   (order.payments || []).some((payment: any) => payment?.note !== 'migrated');
 
+/** An order that is only the note of a bag that was given away. A customer's own order that was given away in the end is not. */
+export const isDonationNote = (order: any): boolean => order?.customerContact === 'Donation' || /^donation$/i.test(String(order?.orderType || ''));
+
 /**
  * A donated bag is kept with the orders for the books, but nothing was sold. The studio marks it as one. Older ones only
  * say so in their notes or their name, which counts when the order is finished and nobody paid for it: anywhere else the
@@ -22,7 +25,7 @@ const wasSold = (order: any): boolean =>
  */
 export function isDonatedBag(order: any): boolean {
   if (!order) return false;
-  if (order.isDonation === true || order.customerContact === 'Donation') return true;
+  if (order.isDonation === true || isDonationNote(order)) return true;
   if (/donat/i.test([order.status, order.orderType, order.tenderType, order.source].join(' '))) return true;
   return isOrderFinished(order.status) && !wasSold(order) && /donation|tax write-off/i.test([order.notes, order.customerName].join(' '));
 }

@@ -378,7 +378,7 @@ async function onTheServer() {
 
   // Its entries in the books go with it in the same step, wherever they are kept, and nobody else's do.
   const books = {
-    "bookkeeping/o1": { amount: 140 }, "bookkeeping/order_sale_o1": {}, "expenses/order_cogs_o1": {}, "Bookkeeping/cogs_o1": {}, "bookkeeping/cogs_leather_o1": {},
+    "bookkeeping/o1": { amount: 140 }, "bookkeeping/order_sale_o1": {}, "expenses/order_cogs_o1": {}, "Bookkeeping/cogs_o1": {}, "bookkeeping/cogs_leather_o1": { id: "bk_7" },
     "donations/linked": {}, "Donations/by_order": { orderId: "o1" }, "Expenses/by_reference": { referenceOrderId: "o1" }, "bookkeeping/new_name": { id: "o1" },
     "bookkeeping/old_note": { notes: "Direct materials consumed for Order #o1 (Ana Ruiz)" }, "expenses/old_text": { description: "Yarn, Order #o1" }
   };
@@ -386,10 +386,21 @@ async function onTheServer() {
   m = memoryDb({ "orders/o1": { id: "o1", bookkeepingId: "linked" }, ...books, ...others });
   done = await deleteOrder(m.db, "o1", false, NOW);
   assert.deepStrictEqual(m.paths(), Object.keys(others).sort());
-  assert.deepStrictEqual(done.entryIds.sort(), ["by_order", "by_reference", "cogs_leather_o1", "cogs_o1", "linked", "new_name", "o1", "old_note", "old_text", "order_cogs_o1", "order_sale_o1"]);
+  assert.deepStrictEqual(done.entryIds.sort(), ["bk_7", "by_order", "by_reference", "cogs_leather_o1", "cogs_o1", "linked", "new_name", "o1", "old_note", "old_text", "order_cogs_o1", "order_sale_o1"]);
   // One entry kept in two books is still one entry.
   m = memoryDb({ "orders/o1": { id: "o1" }, "bookkeeping/e9": { orderId: "o1" }, "donations/e9": { orderId: "o1" } });
   assert.deepStrictEqual([(await deleteOrder(m.db, "o1", false, NOW)).entryIds, m.paths()], [["e9"], []]);
+  // The first donations were put down twice: in the books, and a moment later with the orders. Neither names the other.
+  const first = { id: "bk_1", category: "donation", type: "donation", selectedBagId: "navy", itemName: "Chelsea in Navy", retailValue: 95, amount: 95, date: "2026-11-01", createdAt: "2026-11-01T18:00:00.000Z" };
+  const itsOrder = { id: "ord_don_2", orderType: "DONATION", status: "Donated", customerContact: "Donation", items: [{ id: "navy", name: "Chelsea in Navy", quantity: 1 }], retailValue: 95, date: "2026-11-01", createdAt: "2026-11-01T18:00:02.000Z" };
+  const theirOwn = {
+    "bookkeeping/bk_3": { ...first, id: "bk_3", createdAt: "2026-11-01T18:00:09.000Z" }, "bookkeeping/bk_4": { ...first, id: "bk_4", date: "2026-11-02" },
+    "bookkeeping/bk_5": { ...first, id: "bk_5", orderId: "d9" }, "bookkeeping/bk_6": { ...first, id: "bk_6", selectedBagId: "rust" }
+  };
+  m = memoryDb({ "orders/ord_don_2": itsOrder, "bookkeeping/bk_1": first, "donations/bk_1": first, ...theirOwn });
+  assert.deepStrictEqual([(await deleteOrder(m.db, "ord_don_2", false, NOW)).entryIds, m.paths()], [["bk_1"], Object.keys(theirOwn)], "one of two alike goes with it");
+  m = memoryDb({ "orders/ord_don_2": { ...itsOrder, bookkeepingId: "e1" }, "bookkeeping/bk_1": first });
+  assert.deepStrictEqual([(await deleteOrder(m.db, "ord_don_2", false, NOW)).entryIds, m.paths()], [[], ["bookkeeping/bk_1"]], "an order that names its entry has no other");
   // If it can't be saved, they all stay.
   m = memoryDb({ "orders/o1": { id: "o1" }, ...books });
   m.failNextSaves(1);
@@ -404,14 +415,23 @@ async function onTheServer() {
     "bookkeeping/e1": entry("e1"),
     // The same entry is also kept with the donations: it counts once.
     "donations/e1": entry("e1", { category: undefined }),
-    "bookkeeping/e2": entry("e2", { selectedBagId: undefined, bagId: "navy", quantity: 1 }),
+    "bookkeeping/e2": entry("e2", { selectedBagId: undefined, bagId: "navy", quantity: 1, orderId: "named" }),
     "bookkeeping/other": entry("other", { selectedBagId: "rust" }),
     "bookkeeping/sale": { id: "sale", category: "sale", bagId: "navy", quantity: 1 },
-    "orders/d1": { id: "d1", status: "Donated", items: [{ id: "navy", quantity: 2 }] }
+    // The orders that are only there for these donations go too, by what they name, by what names them or by their bag
+    "orders/note": { id: "note", orderType: "DONATION", status: "Donated", bookkeepingId: "e1", items: [] },
+    "orders/named": { id: "named", orderType: "DONATION", status: "Donated" },
+    "orders/older": { id: "older", customerContact: "Donation", status: "Picked Up", items: [{ id: "navy", quantity: 2 }] },
+    // Another bag's, and a customer's own order that was marked as donated, stay
+    "orders/rust": { id: "rust", orderType: "DONATION", status: "Donated", items: [{ id: "rust", quantity: 1 }] },
+    "orders/two": { id: "two", orderType: "DONATION", status: "Donated", items: [{ id: "navy", quantity: 1 }, { id: "rust", quantity: 1 }] },
+    "orders/none": { id: "none", orderType: "DONATION", status: "Donated" },
+    "orders/theirs": { id: "theirs", status: "Donated", customerName: "Ana Ruiz", bookkeepingId: "e2", items: [{ id: "navy", quantity: 1 }] }
   });
   const undone = await undoDonation(m.db, "navy", NOW);
   assert.ok(undone);
-  assert.deepStrictEqual([undone.returned, [...undone.removedIds].sort(), m.paths()], [3, ["e1", "e2"], ["bookkeeping/other", "bookkeeping/sale", "materials/navy", "orders/d1"]]);
+  assert.deepStrictEqual([undone.returned, [...undone.removedIds].sort(), m.paths()], [3, ["e1", "e2"], ["bookkeeping/other", "bookkeeping/sale", "materials/navy", "orders/none", "orders/rust", "orders/theirs", "orders/two"]]);
+  assert.deepStrictEqual([...undone.removedOrderIds].sort(), ["named", "note", "older"], "the page is told which");
   const after1 = m.saved("materials/navy");
   assert.deepStrictEqual([counts(after1), donated(after1), after1.donationCleared, isBagAvailable(after1), after1.price], [[3, 3, 3], false, true, true, 140]);
   for (const mark of ["donatedTo", "donatedAt", "taxWriteOff", "writeOffAmount"]) assert.ok(!(mark in after1) && !(mark in undone.bag), `${mark} goes`);
@@ -425,6 +445,13 @@ async function onTheServer() {
   // A second press finds no donation in the books, so nothing comes back twice.
   assert.strictEqual((await undoDonation(m.db, "navy", NOW))?.returned, 0);
   assert.strictEqual(m.saved("materials/navy").stock, 3);
+
+  // An order that becomes a customer's own while the donation is undone stays
+  const note = { id: "note", orderType: "DONATION", status: "Donated", items: [{ id: "navy", quantity: 1 }] };
+  const became = { id: "note", status: "Placed", customerName: "Ana Ruiz", items: [{ id: "navy", quantity: 1 }] };
+  m = memoryDb({ "materials/navy": given, "bookkeeping/e1": entry("e1"), "orders/note": note });
+  m.meanwhile({ "orders/note": became });
+  assert.deepStrictEqual([(await undoDonation(m.db, "navy", NOW))?.removedOrderIds, m.saved("orders/note")], [[], became]);
 
   // Changing an entry also keeps a copy of it with the donations, whatever it is. A sale is still a sale there.
   const sale = { id: "s1", category: "sale", selectedBagId: "navy", quantity: 1 };
@@ -442,10 +469,10 @@ async function onTheServer() {
   assert.deepStrictEqual([m.saved("materials/navy").stock, isItemPublished(m.saved("materials/navy"))], [1, false]);
   // No such bag, and a save that fails.
   assert.strictEqual(await undoDonation(m.db, "nope", NOW), null);
-  m = memoryDb({ "materials/navy": given, "bookkeeping/e1": entry("e1") });
+  m = memoryDb({ "materials/navy": given, "bookkeeping/e1": entry("e1", { orderId: "d1" }), "orders/d1": giftOrder });
   m.failNextSaves(1);
   await assert.rejects(undoDonation(m.db, "navy", NOW));
-  assert.deepStrictEqual([m.saved("materials/navy"), m.saved("bookkeeping/e1")], [given, entry("e1")]);
+  assert.deepStrictEqual([m.saved("materials/navy"), m.saved("bookkeeping/e1"), m.saved("orders/d1")], [given, entry("e1", { orderId: "d1" }), giftOrder]);
 }
 
 await onTheServer();

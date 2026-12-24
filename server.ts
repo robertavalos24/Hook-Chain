@@ -52,7 +52,9 @@ import {
   bagAfterUndo,
   deleteOrder,
   donateBag,
+  entriesOfOrder,
   isDonationOfBag,
+  isNoteOfGift,
   isOrder,
   lockBagsForSale,
   returnedBag,
@@ -79,12 +81,12 @@ import {
   websiteOrderOf
 } from "./server/squareSales";
 import { bagIdOn, beforeCharging, ForCustomer, NOTHING_TO_PAY, placeOrder, readCustomer, readDelivery, stopped, UNCLEAR, type ReadSale } from "./server/websiteOrders";
-import { addEntry, bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
+import { addEntry, asPutDown, bookEntries, changeEntry, clearExpenses, deleteEntry, expenseIds, planChange, readBooks, recordsIn } from "./server/books";
 import { changeItem, deleteMaterial, deleteRecipe, isWhole, saveItem } from "./server/catalog";
 import { customOrder, customStyles, priceCustomBag, yarnColours } from "./server/customBags";
 import { savePrices } from "./server/priceList";
 import { priceList, quoteDifferences, readPriceChanges, withShopPrices } from "./src/lib/priceList";
-import { isEntryOfOrder } from "./src/lib/orderEntries";
+import { givenBagKeys } from "./src/lib/bookEntry";
 import {
   inviteFromWaitlist,
   joinPreorderWaitlist,
@@ -455,6 +457,13 @@ async function deleteStudioItem(id: string): Promise<void> {
 async function deleteStudioRecipe(idOrName: string): Promise<void> {
   const db = getFirestoreInstance();
   for (const id of db ? await deleteRecipe(db, idOrName) : [idOrName]) await followSave("recipes", id, null);
+}
+
+/** Takes entries out of the server's own copy of the books. */
+function forgetEntries(own: any, ids: Set<string>): void {
+  for (const book of ["bookkeeping", "expenses", "donations"]) {
+    if (Array.isArray(own[book])) own[book] = own[book].filter((entry: any) => entry && !ids.has(String(entry.id)));
+  }
 }
 
 /** Deletes an entry from the books, wherever it is kept. */
@@ -1430,11 +1439,9 @@ app.get("/api/public/catalog", async (req, res) => {
     // 1. Check the donations in the books, or in what this server read last while they can't be read
     const { bookkeeping = [], donations = [] } = await readStudioBooks().catch(() => stored);
     donations.forEach((entry: any) => donatedBagKeys.add(String(entry.id).trim()));
-    [...donations, ...bookkeeping.filter((entry: any) => String(entry.category || entry.type || "").toLowerCase().includes("donation"))].forEach((entry: any) => {
-      if (entry.selectedBagId) donatedBagKeys.add(String(entry.selectedBagId).trim());
-      if (entry.itemId) donatedBagKeys.add(String(entry.itemId).trim());
-      if (entry.itemName) donatedBagKeys.add(String(entry.itemName).toLowerCase().trim());
-    });
+    [...donations, ...bookkeeping.filter((entry: any) => String(entry.category || entry.type || "").toLowerCase().includes("donation"))]
+      .flatMap(givenBagKeys)
+      .forEach((key) => donatedBagKeys.add(key));
 
     // 2. Check orders collection for donation records
     (await readPublicCollectionDocs("orders")).forEach((o: any) => {
@@ -3124,7 +3131,7 @@ app.post("/api/donations", requireAdminAuth, async (req, res) => {
 
     const id = record.id || `don_${Date.now()}`;
     const timestamp = new Date().toISOString();
-    const cleanRecord = {
+    const cleanRecord = asPutDown({
       ...record,
       id,
       createdAt: record.createdAt || timestamp,
@@ -3135,13 +3142,14 @@ app.post("/api/donations", requireAdminAuth, async (req, res) => {
       quantity: Number(record.quantity ?? 1),
       category: "donation",
       type: "donation",
+      kindChosen: true,
       receiptStatus: record.receiptStatus || "Completed",
       eventName: record.eventName || "Community Donation",
       itemName: record.itemName || "Handcrafted Bag",
       description:
         record.description ||
         `Donation: ${Number(record.quantity || 1)}x ${record.itemName || 'Handcrafted Bag'} to ${record.eventName || 'Community Donation'}`
-    };
+    });
 
     const db = getFirestoreInstance();
     if (db) await addEntry(db, cleanRecord);
@@ -3161,7 +3169,7 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
 
     const id = record.id || `bk_${Date.now()}`;
     const timestamp = new Date().toISOString();
-    const cleanRecord = {
+    const cleanRecord = asPutDown({
       ...record,
       id,
       createdAt: record.createdAt || timestamp,
@@ -3172,7 +3180,7 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
       // Picked by the studio, so nothing is read into its words
       kindChosen: Boolean(record.category),
       receiptStatus: record.receiptStatus || "Completed"
-    };
+    });
 
     const db = getFirestoreInstance();
     const books = db ? await addEntry(db, cleanRecord) : ["bookkeeping"];
@@ -3185,24 +3193,15 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
   }
 });
 
-// Dedicated Clear All Expenses Endpoint (Purges past duplicate receipts for a fresh start)
+// Clears everything that the bookkeeping page counts under "Other expenses"
 app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
-    const deletedCount = db ? await clearExpenses(db) : 0;
-
-    // The same in the server's own copy
     const current = await getStoredDatabase();
-    for (const book of ["expenses", "bookkeeping"]) {
-      if (Array.isArray(current[book])) current[book] = current[book].filter((entry: any) => !isExpense(entry, book));
-    }
+    const cleared = db ? await clearExpenses(db) : expenseIds(recordsIn(current));
+    forgetEntries(current, cleared);
     await saveStoredDatabase(current);
-
-    res.json({
-      success: true,
-      message: `Operating expenses cleared. Purged ${deletedCount} records. Operating overhead reset to $0.00.`,
-      deletedCount
-    });
+    res.json({ success: true });
   } catch (err: any) {
     console.error("Error clearing all expenses:", err);
     res.status(500).json({ error: err.message || "Failed to clear all expenses" });
@@ -3239,21 +3238,22 @@ app.put(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async 
     if (updates.retailValue !== undefined) cleanUpdates.retailValue = Number(updates.retailValue) || 0;
     if (updates.quantity !== undefined) cleanUpdates.quantity = Number(updates.quantity) || 1;
 
-    const current = await getStoredDatabase();
-    const inCopy = [current.bookkeeping, current.expenses, current.donations]
-      .flatMap((book) => (Array.isArray(book) ? book : []))
-      .filter((entry: any) => String(entry?.id) === targetId);
-
     const db = getFirestoreInstance();
-    const saved = db ? await changeEntry(db, targetId, cleanUpdates) : inCopy.length > 0;
-    if (!saved) {
+    const current = await getStoredDatabase();
+    const planned = db ? null : planChange(recordsIn(current).filter(({ entry }) => String(entry.id) === targetId), cleanUpdates);
+    const changed = db ? await changeEntry(db, targetId, cleanUpdates) : planned && { entry: planned.entry, kept: planned.puts, order: undefined };
+    if (!changed) {
       return res.status(409).json({ error: "This entry isn't in your books any more. It may have been deleted on another device." });
     }
 
-    inCopy.forEach((entry: any) => Object.assign(entry, cleanUpdates));
+    // The server's own copy follows: what is kept of the entry now takes the place of what was
+    forgetEntries(current, new Set([targetId]));
+    for (const { book, entry } of changed.kept) if (Array.isArray(current[book])) current[book].push(entry);
+    publicCatalogCache = null;
     await saveStoredDatabase(current);
+    if (changed.order) await followSave("orders", String(changed.order.id), changed.order);
 
-    res.json({ success: true, data: cleanUpdates });
+    res.json({ success: true, data: cleanUpdates, entry: changed.entry, order: changed.order });
   } catch (err: any) {
     console.error("Error updating bookkeeping record:", err);
     res.status(500).json({ error: err.message || "Failed to update bookkeeping record" });
@@ -5111,31 +5111,12 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
     publicCatalogCache = null;
     publicLeatherCache = null;
 
-    const linkedIds = [...copies, ...orders].map((o: any) => String(o?.bookkeepingId || "")).filter(Boolean);
-    const deletedBookkeepingIdSet = new Set<string>(entryIds);
-
     // 2. The same in the server's own copy
+    const goneEntries = new Set([...entryIds, ...entriesOfOrder([...copies, ...orders], targetId, recordsIn(current)).map(({ entry }) => String(entry.id))]);
     if (Array.isArray(current.orders)) {
       current.orders = current.orders.filter((o: any) => o && !isOrder(o, targetId));
     }
-
-    const filterBookkeepingArray = (arr: any[]) =>
-      arr.filter((item: any) => {
-        if (!item) return false;
-        if (!isEntryOfOrder(item, targetId, linkedIds)) return true;
-        if (item.id) deletedBookkeepingIdSet.add(String(item.id));
-        return false;
-      });
-
-    if (Array.isArray((current as any).bookkeeping)) {
-      (current as any).bookkeeping = filterBookkeepingArray((current as any).bookkeeping);
-    }
-    if (Array.isArray(current.donations)) {
-      current.donations = filterBookkeepingArray(current.donations);
-    }
-    if (Array.isArray(current.expenses)) {
-      current.expenses = filterBookkeepingArray(current.expenses);
-    }
+    forgetEntries(current, goneEntries);
 
     for (const bag of returned) {
       const copy = listFor(bag.leather).find((b: any) => String(b?.id) === bag.id);
@@ -5144,31 +5125,10 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
 
     await saveStoredDatabase(current);
 
-    // Also update data/database.json on disk if present
-    try {
-      const dbPath = path.join(process.cwd(), "data", "database.json");
-      if (fs.existsSync(dbPath)) {
-        const fileData = JSON.parse(fs.readFileSync(dbPath, "utf8"));
-        if (Array.isArray(fileData.orders)) {
-          fileData.orders = fileData.orders.filter((o: any) => o && !isOrder(o, targetId));
-        }
-        if (Array.isArray(fileData.bookkeeping)) {
-          fileData.bookkeeping = filterBookkeepingArray(fileData.bookkeeping);
-        }
-        if (Array.isArray(fileData.donations)) {
-          fileData.donations = filterBookkeepingArray(fileData.donations);
-        }
-        if (Array.isArray(fileData.expenses)) {
-          fileData.expenses = filterBookkeepingArray(fileData.expenses);
-        }
-        fs.writeFileSync(dbPath, JSON.stringify(fileData, null, 2), "utf8");
-      }
-    } catch (_) {}
-
     res.json({
       success: true,
       id: targetId,
-      deletedBookkeepingIds: Array.from(deletedBookkeepingIdSet),
+      deletedBookkeepingIds: [...goneEntries],
       message: `Order #${targetId} and its bookkeeping entry have been permanently deleted.`,
       returned
     });
@@ -8579,8 +8539,8 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
   }
 });
 
-// Undoes a bag's donation: its marks go, as many as were given away are ready to sell again, and its
-// donation entries leave the books. Orders, prices, photos and other bags stay as they are.
+// Undoes a bag's donation: its marks go, as many as were given away are ready to sell again, and the donation
+// leaves the books and the orders. Customers' orders, prices, photos and other bags stay as they are.
 app.post(
   ["/api/ready-made/:id/undo-donation", "/api/materials/:id/undo-donation", "/api/bags/:id/undo-donation"],
   requireAdminAuth,
@@ -8599,18 +8559,22 @@ app.post(
         (Array.isArray(current[book]) ? current[book] : []).filter((e: any) => isDonationOfBag(e, targetBagId, book === "donations"))
       );
 
+      const ordersInCopy: any[] = Array.isArray(current.orders) ? current.orders : [];
+      const notesInCopy = ordersInCopy.filter((o: any) => isNoteOfGift(o, String(o?.id), targetBagId, entriesInCopy));
+
       const copyOfBag = Array.isArray(current.materials) ? current.materials.find(sameBag) : null;
       const undone = db
         ? await undoDonation(db, targetBagId, timestamp)
-        : copyOfBag && { ...bagAfterUndo(copyOfBag, entriesInCopy, timestamp), removedIds: entriesInCopy.map((e: any) => String(e.id)) };
+        : copyOfBag && { ...bagAfterUndo(copyOfBag, entriesInCopy, timestamp), removedIds: [], removedOrderIds: [] };
       if (!undone) return res.status(409).json({ error: GONE });
+      const goneEntries = new Set<string>([...undone.removedIds, ...entriesInCopy.map((e: any) => String(e.id))]);
+      const goneOrders = new Set<string>([...undone.removedOrderIds, ...notesInCopy.map((o: any) => String(o.id))]);
 
       // The server's own copy follows
       publicCatalogCache = null;
       if (copyOfBag) current.materials = current.materials.map((m: any) => (sameBag(m) ? undone.bag : m));
-      for (const book of ["donations", "bookkeeping", "expenses"]) {
-        if (Array.isArray(current[book])) current[book] = current[book].filter((e: any) => !entriesInCopy.includes(e));
-      }
+      forgetEntries(current, goneEntries);
+      current.orders = ordersInCopy.filter((o: any) => !goneOrders.has(String(o?.id)));
       await saveStoredDatabase(current);
 
       return res.json({
@@ -8618,7 +8582,8 @@ app.post(
         bagId: targetBagId,
         bag: undone.bag,
         returned: undone.returned,
-        removedDonationEntryIds: [...new Set([...undone.removedIds, ...entriesInCopy.map((e: any) => String(e.id))])],
+        removedDonationEntryIds: [...goneEntries],
+        removedOrderIds: [...goneOrders],
         message: `Donation of "${undone.bag.name || targetBagId}" undone.`
       });
     } catch (err: any) {
@@ -8651,7 +8616,7 @@ app.post(
     const donatedBagKeys = new Set<string>();
     entries.forEach((entry: any) => {
       if (!String(entry?.category || entry?.type || "").toLowerCase().includes("donat")) return;
-      [entry.selectedBagId, entry.bagId, entry.itemName].forEach((key) => key && donatedBagKeys.add(String(key).toLowerCase().trim()));
+      givenBagKeys(entry).forEach((key) => donatedBagKeys.add(key.toLowerCase()));
     });
 
     return assignUniquePublicSlugs(

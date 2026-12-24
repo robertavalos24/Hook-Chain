@@ -4,9 +4,10 @@
  * the shop sells. It can't reach the live database. Run after `npm run build`:  npm run test:books
  */
 import assert from "assert";
+import { bookEntries } from "../server/books";
 import { startStudioServer } from "./studioServer";
 
-const { ask, tell, saved, log, stop } = await startStudioServer(Number(process.env.BOOKS_PORT || 3986));
+const { ask, askAsCustomer, tell, saved, paths, ownCopy, log, stop } = await startStudioServer(Number(process.env.BOOKS_PORT || 3986));
 
 const PHOTO = "https://res.cloudinary.com/k8ue88kp/image/upload/v1/bag.jpg";
 const MADE = "2026-12-01T10:00:00.000Z";
@@ -52,6 +53,25 @@ async function listed(): Promise<Record<string, string>> {
 async function onSale(): Promise<string[]> {
   return (await ask("GET", `/api/public/catalog?_t=${Date.now()}`)).body.data.readyMadeBags.map((bag: any) => bag.id);
 }
+/** What the server keeps for itself, to show while the records can't be read: the same entries, the same way. */
+const inOwnCopy = () => bookEntries(JSON.parse(ownCopy()));
+const byId = (entries: any[]) => Object.fromEntries(entries.map((entry) => [entry.id, entry]));
+const listedNow = async () => byId((await ask("GET", "/api/bookkeeping")).body.data);
+
+/** Entries that are another kind than they were put down as: what the books hold, the entry, and what it is made. */
+const { selectedBagId: _bag, ...NAMED } = { ...GIFT, itemName: "Chelsea in Navy" };
+const COPY = { id: "sale", eventName: "Oak Cliff market", itemName: "Chelsea in Navy", amount: 140, retailValue: 140, date: "2026-12-01" };
+const OTHERWISE: Array<[what: string, books: Record<string, any>, id: string, category: string, type: string, listed: string, kept: string]> = [
+  ["a fee that was put down as a sale", { "bookkeeping/sale": SALE }, "sale", "market", "market_fee", "market 140", "bookkeeping/sale"],
+  ["a sale that was put down as a donation", { "bookkeeping/gift": NAMED, "donations/gift": NAMED }, "gift", "sale", "sale", "sale 95", "bookkeeping/gift"],
+  ["a donation among the older expenses", { "expenses/boxes": BOXES }, "boxes", "donation", "donation", "donation 9", "bookkeeping/boxes donations/boxes"],
+  ["an older donation that is kept in one place, and doesn't say what it is", { "donations/old": { itemName: "Chelsea in Navy", retailValue: 140, date: "2026-08-01" } }, "old", "expense", "expense", "expense 140", "bookkeeping/old"],
+  ["an older one with its id inside it, and its copies", { "bookkeeping/a1b2c3": SALE, "expenses/sale": COPY, "donations/sale": COPY }, "sale", "cogs", "cogs", "cogs 140", "bookkeeping/a1b2c3"],
+  ["an older one kept under a capital letter", { "Bookkeeping/sale": SALE }, "sale", "expense", "expense", "expense 140", "bookkeeping/sale"],
+  ["a donation whose two records don't agree", { "bookkeeping/gift": NAMED, "donations/gift": { ...NAMED, amount: 90, retailValue: 90, totalBill: 90 } }, "gift", "sale", "sale", "sale 95", "bookkeeping/gift"],
+  ["an older expense with a copy among the entries", { "expenses/boxes": BOXES, "bookkeeping/boxes": { ...TYPED.boxes, id: "boxes" } }, "boxes", "market", "market_fee", "market 9", "bookkeeping/boxes"],
+  ["one that says who was paid in an older way", { "bookkeeping/boxes": BOXES }, "boxes", "market", "market_fee", "market 9", "bookkeeping/boxes"]
+];
 
 const CHECKS: Array<[string, () => Promise<void>]> = [
   ["a changed entry stays what it was, where it was", async () => {
@@ -106,6 +126,8 @@ const CHECKS: Array<[string, () => Promise<void>]> = [
     // Changed once more, it still reads right. Its copies stay copies, even when the change says what it is.
     await change("sale", { ...typed("Oak Cliff market", "Chelsea in Navy", 160, "2026-12-01"), category: "sale" });
     assert.deepStrictEqual([await listed(), await onSale()], [{ boxes: "Shipping 12", gift: "donation 100", sale: "sale 160" }, ["navy"]]);
+    await change("boxes", { notes: "Two rolls" });
+    assert.deepStrictEqual(byId(inOwnCopy()), await listedNow(), "nor are they in the server's own copy");
     // Deleted, it takes its copies along.
     assert.strictEqual((await ask("DELETE", "/api/bookkeeping/sale")).status, 200);
     assert.deepStrictEqual([await listed(), (await everything()).filter((at) => at.endsWith("/sale"))], [{ boxes: "Shipping 12", gift: "donation 100" }, []]);
@@ -121,6 +143,97 @@ const CHECKS: Array<[string, () => Promise<void>]> = [
     const twine = { category: "Yarn", vendor: "Yarn Barn", description: "Twine", amount: 5, date: "2026-08-03" };
     await tell({ seed: { "bookkeeping/gift": GIFT, "donations/gift": { ...GIFT, amount: 90 }, "expenses/twine": twine, "expenses/again": twine } });
     assert.deepStrictEqual(await listed(), { gift: "donation 95", twine: "Yarn 5" });
+  }],
+  ["two that were put down alike on purpose are two", async () => {
+    await tell({ seed: { ...NAVY, "materials/navy": { ...NAVY["materials/navy"], stock: 3, Current_Stock: 3 } } });
+    const sale = { category: "market", type: "market_sale", eventName: "Oak Cliff market", itemName: "Sam Clutch", amount: 100, retailValue: 100, date: "2026-12-13" };
+    for (const id of ["one", "two"]) assert.strictEqual((await ask("POST", "/api/bookkeeping", { ...sale, id })).status, 200);
+    const given = { itemId: "navy", itemName: "Chelsea in Navy", eventName: "Dallas Hope Center", quantity: 1, amount: 140, date: "2026-12-12" };
+    for (const id of ["first", "second"]) assert.strictEqual((await ask("POST", "/api/donate-ready-made", { ...given, id })).status, 200);
+    assert.deepStrictEqual(await listed(), { one: "market 100", two: "market 100", first: "donation 140", second: "donation 140" });
+    // An older one that was put down twice, and is changed: its double stays out of the list
+    const twine = { category: "Yarn", vendor: "Yarn Barn", description: "Twine", amount: 5, date: "2026-08-03" };
+    await tell({ seed: { "expenses/again": twine, "expenses/twine": twine } });
+    assert.strictEqual((await change("again", { kindChosen: true, notes: "Two rolls" })).status, 200);
+    assert.deepStrictEqual(await listed(), { again: "Yarn 5" });
+    await tell({ seed: { "expenses/again": twine, "expenses/twine": { ...twine, kindChosen: true } } });
+    assert.deepStrictEqual(await listed(), { twine: "Yarn 5" }, "whichever of them comes first");
+  }],
+  ["an entry can be made another kind, and is kept like one from then on", async () => {
+    for (const [what, books, id, category, type, says, kept] of OTHERWISE) {
+      await tell({ seed: { ...NAVY, ...books } });
+      await listed();
+      const made = await change(id, { category, type, notes: "Lot 12" });
+      assert.strictEqual(made.status, 200, what);
+      assert.deepStrictEqual([await listed(), (await everything()).join(" "), await onSale()], [{ [id]: says }, `${kept} materials/navy`, ["navy"]], what);
+      const { [id]: now } = await listedNow();
+      assert.deepStrictEqual(made.body.entry, now, `${what}: the page is told how it is listed now`);
+      const [before] = bookEntries({ bookkeeping: [], expenses: [], donations: [], [Object.keys(books)[0].split("/")[0].toLowerCase()]: [{ id, ...(Object.values(books)[0] as any) }] });
+      for (const field of ["date", "amount", "itemName", "createdAt", "quantity"]) assert.strictEqual(now[field], before[field], `${what}: ${field}`);
+      assert.strictEqual(now.eventName, before.eventName || before.vendor, `${what}: who it names`);
+      assert.deepStrictEqual([now.notes, now.type, now.kindChosen, now.sourceType, now.vendor], ["Lot 12", type, true, undefined, undefined], `${what}: nothing says it is something else`);
+      assert.deepStrictEqual(byId(inOwnCopy()), { [id]: now }, `${what}: the server's own copy has it the same way`);
+    }
+  }],
+  ["an entry that is made money out belongs to no order any more", async () => {
+    // It would go with that order when it is deleted, and until then that order's sale would be missing from the books
+    for (const [category, type, orderId] of [["expense", "expense", undefined], ["cogs", "cogs", undefined], ["market", "market_fee", undefined], ["market", "market_sale", "o1"], ["donation", "donation", "o1"]]) {
+      await tell({ seed: { "bookkeeping/sale": { ...SALE, orderId: "o1" } } });
+      assert.strictEqual((await change("sale", { kindChosen: true, category, type })).status, 200);
+      assert.strictEqual((await saved("bookkeeping/sale")).orderId, orderId, type);
+    }
+  }],
+  ["an entry that was deleted on another device while it was made another kind stays gone", async () => {
+    for (const updates of [{ kindChosen: true, category: "sale", type: "sale" }, { amount: 5 }]) {
+      // The first look finds it, and the next one doesn't
+      await tell({ seed: BOOKS, meanwhile: { "bookkeeping/gift": null, "donations/gift": null } });
+      assert.deepStrictEqual([(await change("gift", updates)).status, await everything()], [409, ["bookkeeping/sale", "expenses/boxes"]], JSON.stringify(updates));
+    }
+  }],
+  ["the order of a donated bag says what its entry says", async () => {
+    await tell({ seed: { ...NAVY, "materials/navy": { ...NAVY["materials/navy"], stock: 3, Current_Stock: 3 } } });
+    await ask("POST", "/api/donate-ready-made", { id: "given", itemId: "navy", itemName: "Chelsea in Navy", eventName: "Dallas Hope Center", quantity: 1, amount: 140, date: "2026-12-02" });
+    const [at] = await paths("orders");
+    const order = await saved(at);
+    const updates = { kindChosen: true, category: "donation", type: "donation", eventName: "Gay Bingo", quantity: 2, amount: 200, retailValue: 200, totalBill: 200, date: "2026-12-05", notes: "Lot 12" };
+    const reply = await change("given", updates);
+    const follows = {
+      ...order, customerName: "Gay Bingo", eventName: "Gay Bingo", retailValue: 200, date: "2026-12-05", items: [{ id: "navy", name: "Chelsea in Navy", quantity: 2 }],
+      notes: "Donation Receipt:\nItem: Chelsea in Navy (x2)\nRetail Value: $200.00"
+    };
+    assert.deepStrictEqual([reply.status, await saved(at), reply.body.order], [200, follows, follows]);
+    assert.strictEqual((await saved("materials/navy")).stock, 2, "the bags stay as they are");
+    assert.deepStrictEqual(JSON.parse(ownCopy()).orders, [follows]);
+    // What the studio wrote on the order itself stays
+    await tell({ put: { [at]: { ...follows, customerName: "Kim, for the Bingo", notes: "Picked up by Kim" } } });
+    await change("given", { ...updates, amount: 150, retailValue: 150, totalBill: 150 });
+    assert.deepStrictEqual(await saved(at), { ...follows, customerName: "Kim, for the Bingo", notes: "Picked up by Kim", retailValue: 150 });
+    // A customer's own order never follows an entry, and neither does one that is gone come back
+    const theirs = { id: "o1", customerName: "Ana Ruiz", status: "Donated", bookkeepingId: "given", items: [{ id: "navy", name: "Chelsea in Navy", quantity: 1 }], total: 140 };
+    for (const orderId of ["o1", "gone"]) {
+      await tell({ seed: { "orders/o1": theirs, "bookkeeping/given": { ...GIFT, id: "given", orderId } } });
+      assert.strictEqual((await change("given", updates)).status, 200);
+      assert.deepStrictEqual([await saved("orders/o1"), await paths("orders")], [theirs, ["orders/o1"]]);
+    }
+  }],
+  ["a donation that only names its bag takes none out of the shop", async () => {
+    const past = async () => (await askAsCustomer("GET", "/api/public/past-bag/chelsea-in-navy")).status;
+    await tell({ seed: NAVY, later: 700 });
+    for (const [id, at] of [["typed", "/api/bookkeeping"], ["other", "/api/donations"]]) assert.strictEqual((await ask("POST", at, { ...NAMED, id })).status, 200);
+    assert.deepStrictEqual([await listed(), await onSale(), await past()], [{ typed: "donation 95", other: "donation 95" }, ["navy"], 200]);
+    // One that was put down with its bag picked does take it
+    await ask("POST", "/api/bookkeeping", { ...NAMED, id: "picked", selectedBagId: "navy" });
+    assert.deepStrictEqual(await onSale(), []);
+    // Made a donation later on, it is only a name too, also when a bag was picked for it once
+    await tell({ seed: { ...NAVY, "bookkeeping/sale": { ...SALE, selectedBagId: "navy" } }, later: 1400 });
+    assert.strictEqual((await change("sale", { kindChosen: true, category: "donation", type: "donation" })).status, 200);
+    assert.deepStrictEqual([await listed(), await onSale(), await past()], [{ sale: "donation 140" }, ["navy"], 200]);
+    // An older one doesn't say how it was put down: its bag has left the shop, and stays gone when the entry is changed
+    await tell({ seed: { ...NAVY, "bookkeeping/gift": NAMED, "donations/gift": NAMED }, later: 2100 });
+    assert.deepStrictEqual([await onSale(), await past()], [[], 404]);
+    await change("gift", { kindChosen: true, category: "donation", type: "donation", notes: "Lot 12" });
+    await tell({ later: 2800 });
+    assert.deepStrictEqual([await onSale(), await past()], [[], 404]);
   }],
   ["clearing the expenses takes their copies along, and leaves every donation and sale", async () => {
     const copy = { ...TYPED.boxes, id: "boxes" };
@@ -140,6 +253,18 @@ const CHECKS: Array<[string, () => Promise<void>]> = [
     assert.strictEqual((await ask("POST", "/api/expenses/clear-all")).status, 200);
     assert.deepStrictEqual(await listed(), { gift: "donation 95", older: "donation 95", older2: "donation 95", plain: "donation 140", sale: "sale 140" });
     assert.deepStrictEqual(await everything(), ["bookkeeping/gift", "bookkeeping/sale", "donations/gift", ...Object.keys(gifts)].sort());
+    assert.deepStrictEqual(byId(inOwnCopy()), await listedNow(), "the server's own copy too");
+  }],
+  ["clearing the expenses clears the market fees too, and leaves what was bought for the bags", async () => {
+    const at = (id: string, category: string, type: string) => ({ [`bookkeeping/${id}`]: { ...entry(id, category, "Oak Cliff market", id, 50, "2026-12-13", { type, kindChosen: true }) } });
+    const kept = { ...at("stall", "market", "market_sale"), ...at("yarn", "cogs", "cogs"), ...at("gift", "donation", "donation") };
+    const wool = { category: "Raw materials", vendor: "Yarn Barn", amount: 44, date: "2026-08-04" };
+    const ads = { category: "Marketing", vendor: "Print Co", amount: 12, date: "2026-08-05" };
+    await tell({ seed: { ...kept, ...at("fee", "market", "market_fee"), ...at("tags", "expense", "expense"), "donations/tags": entry("tags", "expense", "x", "x", 50, "2026-12-13"), "expenses/wool": wool, "expenses/ads": ads } });
+    await listed();
+    assert.strictEqual((await ask("POST", "/api/expenses/clear-all")).status, 200);
+    assert.deepStrictEqual(await everything(), [...Object.keys(kept), "expenses/wool"].sort());
+    assert.deepStrictEqual(byId(inOwnCopy()), await listedNow(), "the server's own copy too");
   }],
   ["an older donation that is kept in one place, and doesn't say what it is", async () => {
     await tell({ seed: { ...NAVY, "donations/old": { itemName: "Chelsea in Navy", eventName: "Dallas Hope Center", retailValue: 140, date: "2026-08-01" } } });

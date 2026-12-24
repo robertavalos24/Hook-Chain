@@ -113,6 +113,14 @@ export function memoryDb(seed: Record<string, any> = {}) {
     };
   };
 
+  /** What somebody else makes of a record that was just looked at. */
+  const goesOn = (path: string) => {
+    if (!next.has(path)) return;
+    if (next.get(path)) store.set(path, structuredClone(next.get(path)));
+    else store.delete(path);
+    next.delete(path);
+  };
+
   const refFor = (path: string): any => ({
     id: path.slice(path.indexOf("/") + 1),
     path,
@@ -120,11 +128,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
       await answered();
       readable(path.slice(0, path.indexOf("/")));
       const snap = snapFor(path);
-      if (next.has(path)) {
-        if (next.get(path)) store.set(path, structuredClone(next.get(path)));
-        else store.delete(path);
-        next.delete(path);
-      }
+      goesOn(path);
       return snap;
     },
     set: async (data: any, opts?: any) => (await answered(), allowed(), setDoc(path, data, opts)),
@@ -147,6 +151,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
       await answered();
       readable(collection);
       const docs = [...store.keys()].filter((path) => path.startsWith(`${collection}/`) && fits(store.get(path))).map(snapFor);
+      docs.forEach(({ ref }) => goesOn(ref.path));
       return { docs, empty: docs.length === 0, size: docs.length, forEach: (each: any) => docs.forEach(each) };
     },
     where: (field: string, _equals: "==", value: unknown) => listOf(collection, (data) => fits(data) && data[field] === value)

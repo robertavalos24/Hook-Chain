@@ -64,6 +64,7 @@ import { bagState, countMessage, donationMessage, isDonatedReadyMadePiece, isSol
 import { putBackOffer, putBackResult } from '../lib/orderBags';
 import { donationValue } from '../lib/orderBooks';
 import { entryIdsOfOrder } from '../lib/orderEntries';
+import { givenBagKeys } from '../lib/bookEntry';
 import { MarketsRegisterManager } from '../MarketsRegisterManager';
 import { StudioSettingsHub } from '../StudioSettingsHub';
 import { ProductionKanbanBoard } from '../ProductionKanbanBoard';
@@ -870,15 +871,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       return;
     }
 
-    // Its rows leave the bookkeeping page at once: the entries the server deleted, and the ones the page makes from an order
-    const goneIds: string[] = [...entryIdsOfOrder(orderId), ...(reply.body.deletedBookkeepingIds ?? [])];
-    try {
-      const rawDeleted = localStorage.getItem('hc_deleted_bookkeeping_ids');
-      const existingSet = new Set<string>(rawDeleted ? JSON.parse(rawDeleted) : []);
-      goneIds.forEach((id) => existingSet.add(id));
-      localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(existingSet)));
-    } catch (_) {}
-
     // The bags that came back, as the server saved them
     const returned = Array.isArray(reply.body.returned) ? reply.body.returned : [];
     setMaterials(prev => prev.map(m => {
@@ -887,9 +879,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }));
 
     forgetOrder(orderId);
-    forgetEntries(goneIds);
+    forgetEntries([...entryIdsOfOrder(orderId), ...(reply.body.deletedBookkeepingIds ?? [])]);
     const bags = putBackResult(asked, returned);
-    showToast(`Order #${orderId} deleted, along with its bookkeeping entry. ${bags.text}`.trim(), bags.ok ? 'success' : 'error');
+    const deleted = isDonatedBag(orderToDelete)
+      ? `The donation of "${orderBagName(orderToDelete)}" is deleted, in Orders and in your books.`
+      : `Order #${orderId} deleted, along with its bookkeeping entry.`;
+    showToast(`${deleted} ${bags.text}`.trim(), bags.ok ? 'success' : 'error');
     setOrderToDelete(null);
   };
 
@@ -1252,6 +1247,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const undone = reply.body.bag;
     setMaterials(prev => prev.map(m => (String(m.id).trim() === targetId ? undone : m)));
     forgetEntries(reply.body.removedDonationEntryIds ?? []);
+    (reply.body.removedOrderIds ?? []).forEach(forgetOrder);
 
     const count = readyCount(undone);
     const hidden = !isItemPublished(undone);
@@ -1301,7 +1297,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
     const saved: BookkeepingRecord = reply.body.data;
     setBookkeepingRecords(prev => [saved, ...prev.filter(b => b.id !== saved.id)]);
-    showToast(isDonation ? `Donation of "${saved.itemName}" added to your books.` : `Entry "${saved.eventName}" added to your books.`);
+    showToast(`${isDonation ? 'Donation of ' : ''}"${saved.itemName}" added to your books.`);
     return '';
   };
 
@@ -1311,7 +1307,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     // 409: it was deleted on another device, so it goes off the list here too
     if (reply.status === 409) forgetEntries([id]);
     if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
-    setBookkeepingRecords(prev => prev.map(b => (b.id === id ? { ...b, ...updates } : b)));
+    // The entry as the server saved it, and the order of a donated bag, which says the same
+    const { entry, order } = reply.body;
+    setBookkeepingRecords(prev => prev.map(b => (b.id === id ? entry : b)));
+    if (order) setOrders(prev => prev.map(o => (isOrder(o, order.id) ? order : o)));
     return '';
   };
 
@@ -1362,8 +1361,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const amount = Number(b.retailValue || b.amount || 80);
       const qty = Number(b.quantity) || 1;
 
-      if (b.selectedBagId) map.set(b.selectedBagId, { eventName, date, amount, quantity: qty });
-      if (b.itemName) map.set(b.itemName.toLowerCase().trim(), { eventName, date, amount, quantity: qty });
+      givenBagKeys(b).forEach((key) => map.set(key, { eventName, date, amount, quantity: qty }));
     });
 
     return map;
@@ -1422,6 +1420,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const filteredReadyMadeBags = readyMadeFilter === 'all' ? readyMadeBags : readyMadeGroups[readyMadeFilter];
   // What the box that deletes an order says about its bags
   const putBack = orderToDelete ? putBackOffer(orderToDelete, readyMadeBags, bookkeepingRecords) : null;
+  const deletesGift = isDonatedBag(orderToDelete);
 
   // Donation Orders
   const donationOrders = useMemo(() => {
@@ -3548,10 +3547,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               orders={orders}
               materials={materials}
               recipes={recipes}
+              markets={markets}
               onDeleteRecord={(id) => forgetEntries([id])}
               onAddRecord={handleAddBookkeepingRecord}
               onUpdateRecord={handleUpdateBookkeepingRecord}
+              onOpenOrder={(id) => handleOpenEditOrderModal(orders.find((o) => isOrder(o, id)))}
+              onChangeOrderCost={(id) => setEditOrderModalTarget(orders.find((o) => isOrder(o, id)))}
               onReopenOrder={handleReopenOrder}
+              onDeleteOrder={(id) => handleDeleteOrder(id)}
+              onOpenLeather={() => setActiveTab('leather')}
               onRefresh={fetchStudioState}
               showToast={showToast}
             />
@@ -3850,7 +3854,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
                 <AlertCircle size={20} />
-                <h3 className="font-serif font-bold text-lg text-stone-900">Delete order</h3>
+                <h3 className="font-serif font-bold text-lg text-stone-900">{deletesGift ? 'Delete donation' : 'Delete order'}</h3>
               </div>
               <button
                 type="button"
@@ -3865,15 +3869,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <div className="py-4 space-y-3 text-xs text-stone-600">
               <p className="text-sm font-semibold text-stone-900">
-                Delete this order and its bookkeeping entry? This can't be undone.
+                {deletesGift ? 'Delete this donation, in Orders and in your books?' : 'Delete this order and its bookkeeping entry?'} This can't be undone.
               </p>
-              <p>
-                Order{' '}
-                <span className="font-bold text-stone-900">
-                  #{orderToDelete.id || orderToDelete.orderId}
-                </span>{' '}
-                ({customerLabel(orderToDelete)}, {orderBagName(orderToDelete)})
-              </p>
+              {deletesGift ? (
+                <p>
+                  <span className="font-bold text-stone-900">{orderBagName(orderToDelete)}</span>, given to {customerLabel(orderToDelete)}
+                </p>
+              ) : (
+                <p>
+                  Order{' '}
+                  <span className="font-bold text-stone-900">
+                    #{orderToDelete.id || orderToDelete.orderId}
+                  </span>{' '}
+                  ({customerLabel(orderToDelete)}, {orderBagName(orderToDelete)})
+                </p>
+              )}
 
               {putBack && (
                 <label data-testid="put-bags-back" className="mt-3 p-3 bg-stone-50 border border-stone-200 rounded-xl flex items-start gap-2.5 cursor-pointer">
@@ -3916,7 +3926,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 ) : (
                   <>
                     <Trash2 size={14} />
-                    <span>Delete order</span>
+                    <span>{deletesGift ? 'Delete donation' : 'Delete order'}</span>
                   </>
                 )}
               </button>
@@ -3999,7 +4009,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 type="button"
                 onClick={() => setBagToUndoDonation(null)}
                 disabled={isUndoingDonation}
-                className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
+                title="Close"
+                aria-label="Close"
+                className="text-stone-500 hover:text-stone-800 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -4017,7 +4029,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 The bags this donation took out of stock are ready to sell again.
               </p>
               <p className="text-stone-500">
-                Its donation entry in your books is removed too. Orders, prices, photos and other bags stay as they are.
+                The donation leaves your books and Orders too. Prices, photos and other bags stay as they are.
               </p>
             </div>
 

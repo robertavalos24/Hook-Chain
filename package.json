@@ -50,6 +50,7 @@
     "test:bag-counts": "tsx scripts/verify-bag-counts.ts",
     "test:bag-routes": "tsx scripts/verify-bag-routes.ts",
     "test:books": "tsx scripts/verify-books.ts",
+    "test:books-page": "tsx scripts/verify-books-page.ts",
     "test:dallas-day": "tsx scripts/verify-dallas-day.ts",
     "test:square-payments": "tsx scripts/verify-square-payments.ts",
     "test:square-page": "tsx scripts/verify-square-page.ts",

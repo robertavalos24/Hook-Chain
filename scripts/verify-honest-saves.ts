@@ -63,6 +63,8 @@ const SHOP: Record<string, unknown> = {
   "bookkeeping/e11": { id: "e11", category: "donation", itemName: "Ella B in Plum", amount: 90, date: "2026-11-22" },
   "materials/teal": { ...BAG, id: "teal", name: "Ella B in Teal", stock: 0, Current_Stock: 0 },
   "orders/d2": { id: "d2", orderType: "DONATION", status: "Donated", items: [{ id: "teal", quantity: 1 }], payments: [] }, // given away, and only its order says so
+  "bookkeeping/e13": { id: "e13", category: "donation", type: "donation", selectedBagId: "ash", itemName: "Ella B in Ash", eventName: "Dallas Hope Center", amount: 80, quantity: 1, date: "2026-11-19", orderId: "d3" }, // its bag was deleted since
+  "orders/d3": { id: "d3", orderType: "DONATION", status: "Donated", bookkeepingId: "e13", items: [{ id: "ash", name: "Ella B in Ash", quantity: 1 }], retailValue: 80, date: "2026-11-19", payments: [] },
   "bookkeeping/e10": { id: "e10", category: "sale", selectedBagId: "sand", itemName: "Chelsea in Sand", amount: 140, date: "2026-12-04" },
   "expenses/x1": { id: "x1", category: "expense", eventName: "Boxes", amount: 9, date: "2026-12-03" },
   "markets/m1": { id: "m1", name: "Oak Cliff market", startDate: "2099-03-01" },
@@ -132,6 +134,8 @@ const SAVES: Save[] = [
   ["add a donation entry to the books", "POST", "/api/bookkeeping", { id: "e7", category: "donation", amount: 45, eventName: "Dallas Hope Center", itemName: "Sam Clutch in Rust" }, "bookkeeping/e7 donations/e7"],
   ["add a donation", "POST", "/api/donations", { id: "e4", amount: 140, eventName: "Dallas Hope Center", itemName: "Chelsea in Sand" }, "bookkeeping/e4 donations/e4"],
   ["edit an entry", "PUT", "/api/bookkeeping/e1", { amount: 25 }, "bookkeeping/e1"],
+  ["make an entry another kind", "PUT", "/api/bookkeeping/e8", { kindChosen: true, category: "sale", type: "sale" }, "bookkeeping/e8 donations/e8"],
+  ["edit the donation of a bag", "PUT", "/api/bookkeeping/e13", { kindChosen: true, category: "donation", type: "donation", amount: 90, retailValue: 90 }, "bookkeeping/e13 donations/e13 orders/d3"],
   ["delete an entry", "DELETE", "/api/bookkeeping/e1", undefined, "bookkeeping/e1"],
   ["delete a donation entry", "DELETE", "/api/bookkeeping/e8", undefined, "donations/e8"],
   ["clear all expenses", "POST", "/api/expenses/clear-all", {}, "bookkeeping/e1 expenses/x1"],
@@ -139,7 +143,7 @@ const SAVES: Save[] = [
   ["edit a bag kept under another name", "PUT", "/api/materials/older-bag", { stock: 1, Current_Stock: 1 }, "materials/doc7"],
   ["give a bag away", "POST", "/api/donate-ready-made", { itemId: "navy", itemName: "Chelsea in Navy", quantity: 1, eventName: "Dallas Hope Center", retailValue: 140 }, "bookkeeping/new_1 materials/navy orders/new_2"],
   ["put down in the books that a bag was given away", "POST", "/api/donate-ready-made", { id: "e12", itemId: "navy", itemName: "Chelsea in Navy", quantity: 1, eventName: "Dallas Hope Center", amount: 140 }, "bookkeeping/e12 materials/navy orders/new_1"],
-  ["undo a donation", "POST", "/api/ready-made/navy/undo-donation", {}, "bags/navy bookkeeping/e2 donations/e2 materials/navy"],
+  ["undo a donation", "POST", "/api/ready-made/navy/undo-donation", {}, "bags/navy bookkeeping/e2 donations/e2 materials/navy orders/d1"],
   ["delete a bag", "DELETE", "/api/ready-made/navy", undefined, "bags/navy materials/navy readyMadeItems/navy ready_made_items/navy"],
   ["delete a bag that is for sale", "DELETE", "/api/ready-made/sand", undefined, "materials/sand readyMadeItems/sand"],
   ["delete a bag kept under another name", "DELETE", "/api/ready-made/older-bag", undefined, "materials/doc7"],
@@ -395,7 +399,7 @@ async function run() {
   // ---- Each list shows what is in the records, in its order and nothing twice ----
   await readsLast(SHOP);
   const LISTED: Record<string, string> = {
-    "/api/orders": "o1 o8 o7 doc9 d1 d2 hold_1", "/api/bookkeeping": "e10 x1 e2 e1 e11 e9 e8", "/api/donations": "e2 e11 e9 e8",
+    "/api/orders": "o1 o8 o7 doc9 d1 d2 d3 hold_1", "/api/bookkeeping": "e10 x1 e2 e1 e11 e9 e8 e13", "/api/donations": "e2 e11 e9 e8 e13",
     "/api/materials": "navy older-bag sand yarn red sage plum teal", "/api/bags": "navy older-bag sand red sage plum teal", "/api/recipes": "r1 R1 r5", "/api/markets": "m1",
     "/api/reviews": "v2 v1 v0", "/api/admin/reviewed-order-ids": "o8 o7", "/api/quotes": "q1 q0", "/api/commission-steps": "s1 s2", "/api/variations": "w1",
     "/api/waitlists": "t1", "/api/leather-pieces": "lp-soon lp-hidden lp-held lp-belgrave", "/api/leather-signups": "n1", "/api/crochet-signups": "n2", "/api/discount-codes": "HELLO OLD", "/api/db/backups": "backup_1"
@@ -530,7 +534,7 @@ async function run() {
   const SENT_AGAIN = [
     "add an order", "edit an order", "move an order along", "add a tracking number", "delete an order", "add a payment", "change a payment", "delete a payment",
     "the general save: a new bag", "edit a bag", "put down in the books that a bag was given away", "undo a donation", "delete a bag", "delete a material",
-    "add an entry to the books", "add a donation entry to the books", "edit an entry", "delete an entry", "clear all expenses",
+    "add an entry to the books", "add a donation entry to the books", "edit an entry", "make an entry another kind", "edit the donation of a bag", "delete an entry", "clear all expenses",
     "add a recipe", "edit a recipe", "delete a recipe", "add a market", "edit a market", "delete a market",
     "social links", "the first photo", "the story", "the deposit", "the price builder",
     "add an order step", "edit an order step", "move the order steps", "delete an order step"

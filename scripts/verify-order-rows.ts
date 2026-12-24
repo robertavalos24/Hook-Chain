@@ -285,6 +285,7 @@ assert.deepStrictEqual(
 
 // A donated bag has no customer to contact, nothing to ship and nothing to collect.
 assert.deepStrictEqual(actions(order({ status: "Donated", orderType: "DONATION" })), ["edit", "details", "invoice", "delete"]);
+assert.deepStrictEqual([entry(order({ status: "Donated" }), "delete")?.label, entry(order(), "delete")?.label], ["Delete donation", "Delete order"], "named as the box that asks about it");
 
 // ---- Today: orders in progress ---------------------------------------------------------
 const shop = [

@@ -1,6 +1,5 @@
 /** What the books say about an order: where it was sold, to whom, and what its materials cost. Pure rules. */
 import { customerLabel, customerRealName } from './customerName';
-import { dollars } from './money';
 import { normalizeOrderPayments } from './orderPayments';
 import { isOrderFinished } from './orderStatus';
 import { boardBagName } from './productionBoard';
@@ -18,6 +17,7 @@ export interface SaleInBooks {
   customerName: string;
   /** The same, in words that are never empty. */
   who: string;
+  /** How the register took the money, or the size of an online order when the bag's name doesn't say it. */
   description: string;
   notes: string;
 }
@@ -30,23 +30,22 @@ function takenBy(order: any): string {
   return tender === 'square_card' ? 'card' : tender.replace(/_+/g, ' ');
 }
 
-export function saleInBooks(order: any): SaleInBooks {
+/** `known` as for `itemInBooks`. */
+export function saleInBooks(order: any, known = ''): SaleInBooks {
   const who = customerLabel(order);
   const customerName = customerRealName(order);
   const place = salePlace(order);
-  const usual = orderDelivery(order) === 'pickup' ? 'Order (studio pickup)' : 'Order (shipped)';
+  const usual = orderDelivery(order) === 'pickup' ? 'Pickup order' : 'Shipping order';
   const how = takenBy(order);
   const register = `${order?.orderType === CUSTOM_DEPOSIT ? 'Custom order deposit' : 'Register sale'}${how ? ` (${how})` : ''}`;
+  const size = String(order?.variationName || '').trim();
   return {
     category: place === 'market' ? 'market' : 'sale',
     type: ({ market: 'market_sale', studio: 'studio_sale', online: 'bespoke_sale' } as const)[place],
     eventName: (place === 'market' && placeInWords(order)) || howSold(order) || usual,
     customerName,
     who,
-    description:
-      place === 'online'
-        ? `Customer: ${who}${order?.variationName ? ` (${order.variationName})` : ''}${order?.yarnColorName ? `, color: ${order.yarnColorName}` : ''}`
-        : [register, customerName].filter(Boolean).join(', '),
+    description: place !== 'online' ? register : lower(itemInBooks(order, known)).includes(lower(size)) ? '' : size,
     notes: `Customer: ${who}${order?.customerEmail ? ` (${order.customerEmail})` : ''}, order #${order?.id || order?.orderId || ''}`
   };
 }
@@ -60,26 +59,6 @@ export function canWorkOnAgain(order: any): boolean {
 export function donationValue(order: any): number {
   const [, noted = ''] = String(order?.notes || '').match(/fmv:\s*\$?([\d,.]+)/i) || [];
   return Number(order?.retailValue) || parseFloat(noted.replace(/,/g, '')) || normalizeOrderPayments(order).total || 80;
-}
-
-export type EntryKind = 'Donation' | 'Market fee' | 'Market sale' | 'Studio sale' | 'Sale' | 'Bag cost' | 'Expense' | 'Entry';
-
-/** What an entry is called. It goes by how the entry is counted; the type only tells two of a kind apart. */
-export function entryKind({ category, type }: { category?: string; type?: string }): EntryKind {
-  switch (category) {
-    case 'donation':
-      return 'Donation';
-    case 'market':
-      return /fee|expense/i.test(type || '') ? 'Market fee' : 'Market sale';
-    case 'sale':
-      return /studio/i.test(type || '') ? 'Studio sale' : 'Sale';
-    case 'cogs':
-      return 'Bag cost';
-    case 'expense':
-      return 'Expense';
-    default:
-      return 'Entry';
-  }
 }
 
 const NAME_FIELDS = ['bagName', 'recipeName'];
@@ -132,14 +111,21 @@ function bagCost(bag: string, price: number, recipes: any[]): MaterialsCost {
   return price > 0 ? { cost: cents(price * 0.25), breakdown: 'Materials estimated at 25% of the price' } : { cost: 0, breakdown: 'No materials cost' };
 }
 
+/** Whether a cost was typed on the order itself. It then stands for everything in the order. */
+export function hasOwnCost(order: any): boolean {
+  const typed = order?.actualMaterialsCost;
+  if (typed !== undefined && typed !== null && typed !== '' && Number(typed) >= 0) return true;
+  return Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0) > 0;
+}
+
 /** A cost somebody typed in or recorded, or an estimate from the bags that were sold. */
 export function materialsCost(order: any, recipes: any[] = []): MaterialsCost {
   const typed = order?.actualMaterialsCost;
   if (typed !== undefined && typed !== null && typed !== '' && Number(typed) >= 0) {
-    return { cost: Number(typed), breakdown: `Entered real materials cost: ${dollars(Number(typed))}` };
+    return { cost: Number(typed), breakdown: 'The materials cost typed on the order' };
   }
   const recorded = Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0);
-  if (recorded > 0) return { cost: recorded, breakdown: `Recorded direct material cost: ${dollars(recorded)}` };
+  if (recorded > 0) return { cost: recorded, breakdown: 'The materials cost kept with the order' };
 
   // The estimates below are for yarn, so a leather bag has no cost until the real one is typed in.
   if (orderMaterial(order) === 'leather') return { cost: 0, breakdown: 'No materials cost entered' };

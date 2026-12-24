@@ -10,7 +10,8 @@ import { customerLabel, isStandInName } from "../src/lib/customerName";
 import { summarizeSalesByPlace } from "../src/lib/marketSales";
 import { emailFits } from "../src/lib/emailTemplates";
 import { bagToSave, colourToSave, deliveryChoices, deliveryToSave, nameToSave, orderEditStart, yarnInWords } from "../src/lib/orderEdit";
-import { bagsInCost, canWorkOnAgain, countsMaterials, entryKind, itemInBooks, materialsCost, saleInBooks } from "../src/lib/orderBooks";
+import { entryKind } from "../src/lib/bookEntry";
+import { bagsInCost, canWorkOnAgain, countsMaterials, itemInBooks, materialsCost, saleInBooks } from "../src/lib/orderBooks";
 import { paymentInWords, paymentNote, paymentPurpose, normalizeOrderPayments } from "../src/lib/orderPayments";
 import { statusAfterPayment } from "../src/lib/orderPaymentStatus";
 import { deliveryInWords, describeOrderProgress } from "../src/lib/orderProgress";
@@ -384,22 +385,24 @@ assert.deepStrictEqual(
 );
 assert.deepStrictEqual(
   saleInBooks(inStudio),
-  { category: "sale", type: "studio_sale", eventName: "Sold in the studio", customerName: "Ana Ruiz", who: "Ana Ruiz", description: "Register sale (Square app), Ana Ruiz", notes: "Customer: Ana Ruiz (ana@example.com), order #pos_order_1766000000001" }
+  { category: "sale", type: "studio_sale", eventName: "Sold in the studio", customerName: "Ana Ruiz", who: "Ana Ruiz", description: "Register sale (Square app)", notes: "Customer: Ana Ruiz (ana@example.com), order #pos_order_1766000000001" }
 );
 assert.strictEqual(saleInBooks({ ...atMarket, marketName: "" }).eventName, "Sold at a market");
 assert.strictEqual(saleInBooks({ ...atMarket, tenderType: "SQUARE_CARD" }).description, "Register sale (card)");
 assert.strictEqual(saleInBooks({ ...atMarket, tenderType: "CASH" }).description, "Register sale (cash)");
 assert.strictEqual(saleInBooks({ ...atMarket, tenderType: "" }).description, "Register sale", "how it was paid isn't guessed");
-assert.strictEqual(saleInBooks(paid(thereAtMarket)).description, "Register sale (pay link), Ana Ruiz");
+assert.strictEqual(saleInBooks(paid(thereAtMarket)).description, "Register sale (pay link)", "the customer's name has a place of its own");
 assert.strictEqual(saleInBooks(paid(link)).eventName, "Pay link", "nobody said it was shipped");
 assert.strictEqual(saleInBooks(squareBill).eventName, "Paid in Square");
 assert.strictEqual(saleInBooks(squareApp).eventName, "Sold in person");
-assert.strictEqual(saleInBooks(website).eventName, "Order (shipped)", "website orders read as before");
-assert.strictEqual(saleInBooks({ ...website, deliveryMethod: "pickup" }).eventName, "Order (studio pickup)");
-assert.strictEqual(saleInBooks({ ...website, variationName: "Mini" }).description, "Customer: Maria Lopez (Mini), color: Dark Green");
+assert.strictEqual(saleInBooks(website).eventName, "Shipping order", "it isn't said to be on its way before it is");
+assert.strictEqual(saleInBooks({ ...website, deliveryMethod: "pickup" }).eventName, "Pickup order");
+assert.strictEqual(saleInBooks({ ...website, variationName: "Mini" }).description, "Mini", "what the bag's name says already isn't said again");
+assert.strictEqual(saleInBooks({ ...website, bagName: "Chelsea Mini", variationName: "Mini", yarnColorName: "" }).description, "");
+assert.strictEqual(saleInBooks({ ...website, recipeName: "Ella B", variationName: "Mini", yarnColorName: "Red", items: [sold("bag_1", "Ella B", 90)] }).description, "Mini");
 assert.strictEqual(saleInBooks({ ...link, customerName: "Patron", customer: { name: "Patron" } }).customerName, "", "a pay link's customer is a name, never a whole record");
 const takenThere = saleInBooks(paid({ ...deposit, inPerson: true, marketId: "mkt_1", marketName: "Oak Cliff Market" }));
-assert.deepStrictEqual([takenThere.eventName, takenThere.description], ["Oak Cliff Market", "Custom order deposit (pay link), Ana Ruiz"]);
+assert.deepStrictEqual([takenThere.eventName, takenThere.description], ["Oak Cliff Market", "Custom order deposit (pay link)"]);
 
 const kindOf = (order: any) => [saleInBooks(order).category, entryKind(saleInBooks(order))];
 assert.deepStrictEqual(kindOf(atMarket), ["market", "Market sale"]);
@@ -416,7 +419,8 @@ assert.strictEqual(kind("market", "market"), "Market sale");
 assert.strictEqual(kind("donation", "charitable_donation"), "Donation");
 assert.strictEqual(kind("cogs", "production_cogs"), "Bag cost");
 assert.strictEqual(kind("expense", "expense"), "Expense");
-assert.strictEqual(kind("cogs", "Wholesale yarn"), "Bag cost", "what an entry counts as is what it's called");
+assert.strictEqual(kind("cogs", "Wholesale yarn"), "Materials", "what an entry counts as is what it's called");
+assert.strictEqual(kind("cogs", "cogs"), "Materials", "yarn that was bought isn't what one bag took");
 assert.strictEqual(kind("", ""), "Entry");
 
 assert.strictEqual(itemInBooks(atMarket), "Ella B - Beige, 2 × Chelsea - Navy");

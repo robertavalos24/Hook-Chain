@@ -230,7 +230,7 @@ export function orderMenuEntries(order: any, opts: { trackingOpen?: boolean } = 
     add('edit', 'Edit order', 'order');
     add('details', 'Order details', 'order');
     add('invoice', 'Print invoice', 'order');
-    add('delete', 'Delete order', 'danger');
+    add('delete', 'Delete donation', 'danger');
     return entries;
   }
 
