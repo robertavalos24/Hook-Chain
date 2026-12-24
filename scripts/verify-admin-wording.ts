@@ -12,29 +12,9 @@
  * Run: npm run test:admin-wording
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import ts from "typescript";
-
-/**
- * Every screen the admin page draws: the page itself and each screen it pulls in, however deep.
- * The imports are followed, so a new screen is read here without anyone adding it to a list.
- */
-export function screensFrom(start: string): string[] {
-  const reached = new Set<string>();
-  const follow = (file: string) => {
-    if (reached.has(file)) return;
-    reached.add(file);
-    for (const { fileName } of ts.preProcessFile(readFileSync(file, "utf8")).importedFiles) {
-      if (!fileName.startsWith(".")) continue;
-      const base = path.posix.join(path.posix.dirname(file), fileName);
-      const real = [base, `${base}.tsx`, `${base}.ts`].find((f) => existsSync(f) && statSync(f).isFile());
-      if (real && /\.tsx?$/.test(real)) follow(real);
-    }
-  };
-  follow(start);
-  return [...reached].filter((f) => f.endsWith(".tsx")).sort();
-}
+import { screensFrom } from "./adminScreens";
 
 /** Files that hold words those screens show, and a screen that is not in use at the moment. */
 const WORDS_ELSEWHERE = [
@@ -84,6 +64,7 @@ const ON_RECORD = "a name kept in the shop's records, which older orders and rep
 const PRINTED = "part of the printed invoice a customer is handed";
 const SAVED_TEXT = "saved with the record or used as an email's subject, not shown as an amount on a screen";
 const SQUARE_PAGE = "the name of a page on Square's own website, so the owner can find it there";
+const LONG_NUMBER = "in the spreadsheet: this number stays the same, while the ones on the Orders page move up when an earlier order is deleted";
 const PHOTO_WORDS = "the photo reader's and the shop's own plain sentences about a photo they can't take";
 
 /** A phrase that stays on purpose. `times` is how many places in the file carry it (one, unless said). */
@@ -122,6 +103,9 @@ export const KEPT: Kept[] = [
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "Slow-Fashion Handcrafted Studio · Dallas, TX 75219", why: PRINTED },
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "Fulfillment & Delivery", why: PRINTED },
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "Commissioned Items & Add-Ons", why: PRINTED },
+  // The books' notes, for the spreadsheet
+  { file: "src/lib/bookRows.ts", text: "const inNotes = `Order #${id}`;", why: LONG_NUMBER },
+  { file: "src/lib/orderBooks.ts", text: "notes: `Customer: ${who}${order?.customerEmail ? ` (${order.customerEmail})` : ''}, order #${order?.id || order?.orderId || ''}`", why: LONG_NUMBER },
   // src/lib/registerSale.ts
   { file: "src/lib/registerSale.ts", text: "Bespoke Commission Deposit", why: ON_RECORD },
   { file: "src/lib/registerSale.ts", text: "Dallas Atelier Market", why: ON_RECORD },
@@ -264,6 +248,26 @@ export function amountProblems(file: string, source: string): Problem[] {
       rule: "an amount written by hand",
       hit: found[0].replace(/\s+/g, " "),
       text: source.slice(start, end < 0 ? undefined : end).trim(),
+    };
+  });
+}
+
+/**
+ * An order goes by the number on its row in Orders (orderName). Its long number in the records, or a piece of it, stands
+ * nowhere in the studio, so nobody can tell from it which order is meant. Nor can they from a message about "Order".
+ */
+export function orderNameProblems(file: string, source: string): Problem[] {
+  if (CUSTOMER_PAPER.includes(file)) return [];
+  const byRecord = /(?:#|\bOrder (?:[a-z]+ for )?\$)\$?\{[^{}]*(?:\bid\b|Id\b)[^{}]*\}/g;
+  const noName = /\b(?:showToast|withEmailNotice)\(\s*[`'"]Order (?!#)[^`'"]*/g;
+  return [byRecord, noName].flatMap((rule) => [...source.matchAll(rule)]).map((found) => {
+    const start = source.lastIndexOf("\n", found.index) + 1;
+    return {
+      file,
+      line: source.slice(0, start).split("\n").length,
+      rule: "an order named by its number in the records, or not at all",
+      hit: found[0].replace(/\s+/g, " "),
+      text: source.slice(start, source.indexOf("\n", found.index)).trim(),
     };
   });
 }
@@ -502,6 +506,23 @@ export function sortOut(flagged: Problem[], kept: Kept[]): { found: Problem[]; s
   assert.deepEqual(byHand.map((p) => p.line), [2, 4, 5, 9], "the rule about amounts written by hand flagged the wrong places");
   assert.deepEqual(amountProblems(CUSTOMER_PAPER[0], "<b>${total.toFixed(2)}</b>"), [], "the customer's own invoice is left as it is");
 
+  // An order goes by the number the Orders page shows.
+  const byRecord = orderNameProblems("names.tsx", `
+    showToast(\`Order #\${orderId.slice(-6)} moved.\`);
+    showToast(\`\${orderName(order, orders)} saved.\`);
+    <span>#{seqNumber}</span>
+    <b>#{order.id || order.orderId}</b>
+    showToast(\`Order #\${String(order.id).slice(
+      -6
+    )} is ready.\`);
+    <a href={\`#order-\${order.id}\`}>Its place on the page</a>
+    <select aria-label={\`Order status for \${o.id}\`} title={\`Order \${o.id || o.orderId}\`} />
+    showToast(withEmailNotice('Order saved.', emailing, updated));
+    showToast(withEmailNotice(\`\${nameOf(order)} saved.\`, emailing, updated));
+    showToast('Order #29 for Ana Ruiz saved.');`);
+  assert.deepEqual(byRecord.map((p) => p.line), [2, 5, 6, 10, 10, 11], "the rule about an order's name flagged the wrong places");
+  assert.deepEqual(orderNameProblems(CUSTOMER_PAPER[0], "Order #{invoice.orderId}"), [], "the customer's own invoice is left as it is");
+
   // The admin's screens are found by following the page's imports, however deep, and shop pages are not among them.
   const screens = screensFrom("src/pages/StudioWorkspace.tsx");
   for (const screen of ["src/pages/StudioWorkspace.tsx", "src/MarketsRegisterManager.tsx", "src/components/ReviewReminderList.tsx", "src/components/ReviewRequestList.tsx", "src/components/YarnColoursCard.tsx"]) {
@@ -529,13 +550,14 @@ assert.deepEqual(missing, [], `admin files in the list no longer exist (renamed 
 
 const flagged = ADMIN_FILES.flatMap((file) => {
   const source = readFileSync(file, "utf8");
-  return [...wordingProblems(file, source), ...toneProblems(file, source), ...ownErrorProblems(file, source), ...amountProblems(file, source)];
+  return [...wordingProblems(file, source), ...toneProblems(file, source), ...ownErrorProblems(file, source), ...amountProblems(file, source), ...orderNameProblems(file, source)];
 });
-/** What to do about the two rules that are not about single words. */
+/** What to do about the rules that are not about single words. */
 const OTHER_RULES: Record<string, string> = {
   "a problem shown as good news": "send it as a problem: showToast(words, 'error'), or in the register say(words, true)",
   "a program's own error text": "log it, and tell the owner in plain words what did not happen; see readReply, whyNotSaved and whyNotSent in src/lib/studioSave.ts",
   "an amount written by hand": "use dollars() or shortDollars() from src/lib/money.ts, so every amount has its comma",
+  "an order named by its number in the records, or not at all": "use orderName() from src/lib/orderRows.ts, so it has the number the Orders page shows",
 };
 // The shop's own sentences reach these screens too. One that sends the owner to a setting has to name one that is there.
 const shopSays = readFileSync("server.ts", "utf8");

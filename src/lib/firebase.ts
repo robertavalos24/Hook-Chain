@@ -121,7 +121,8 @@ function getClientAdminHeaders(): Record<string, string> {
     : { 'Content-Type': 'application/json' };
 }
 
-function triggerAdminDataRefresh() {
+/** Has the lists on the page read themselves again. */
+export function triggerAdminDataRefresh() {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
   }

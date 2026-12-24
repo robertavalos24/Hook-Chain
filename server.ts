@@ -111,7 +111,8 @@ import { bagSearchDescription, bagSearchSummary, bagSearchTitle } from "./src/li
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { cleanGiftNote, GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { withoutThe } from "./src/lib/customStyles";
-import type { WebsiteOrder } from "./src/lib/orderNumber";
+import { displayOrderNumber, type WebsiteOrder } from "./src/lib/orderNumber";
+import { quoteNumber } from "./src/lib/quotes";
 import { within } from "./src/lib/timeLimit";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
 import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, holdDepositEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
@@ -3359,9 +3360,9 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
       actor: "Studio Admin",
       timestamp,
       summary: orderData.quoteId
-        ? `Order created from Quote #${String(orderData.quoteId).slice(-6)} for ${orderData.customerName}`
+        ? `Order created from quote ${quoteNumber({ id: orderData.quoteId })} for ${orderData.customerName}`
         : `Manual order created for ${orderData.customerName}`,
-      oldValue: orderData.quoteId ? `Quote #${orderData.quoteId}` : "None",
+      oldValue: orderData.quoteId ? `Quote ${quoteNumber({ id: orderData.quoteId })}` : "None",
       newValue: `Total $${initialNorm.total.toFixed(2)} · Paid $${initialNorm.amountPaid.toFixed(2)} · Balance $${initialNorm.balanceDue.toFixed(2)}`,
       changes: creationChanges
     });
@@ -4395,7 +4396,7 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
         reference_id: canonicalOrderId,
         line_items: [
           {
-            name: `${isDepositLink ? "Deposit" : "Remaining Balance"} — ${itemName} (#${canonicalOrderId.slice(-6)})`,
+            name: `${isDepositLink ? "Deposit" : "Remaining Balance"} — ${itemName} (#${displayOrderNumber(existingOrder)})`,
             quantity: "1",
             base_price_money: {
               amount: amountInCents,
@@ -4724,6 +4725,11 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
     if (!existingQuote) {
       return res.status(404).json({ error: `Quote ${targetId} not found.` });
     }
+    // Pressed again, or on another device a moment ago: it is that order. A quote whose order was deleted makes a new one.
+    const alreadyMade = (order: any, quote: any) =>
+      res.json({ success: true, order: applyOrderPaymentFields(order), quote, depositLinkUrl: order.balancePaymentLinkUrl || order.depositPaymentLinkUrl || "" });
+    const madeBefore = existingQuote.convertedOrderId ? await readRecord("orders", existingQuote.convertedOrderId) : null;
+    if (madeBefore) return alreadyMade(madeBefore, existingQuote);
 
     const nowIso = new Date().toISOString();
     const orderId = req.body?.orderId || `hc_order_${Date.now()}`;
@@ -4733,7 +4739,7 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       Number(req.body?.depositDue ?? bd?.depositDue ?? Math.round(total * 0.5))
     );
 
-    // Prepare deposit link (live Square payment link if configured, or direct studio checkout link)
+    // The deposit link, when Square makes one. Without it the studio can send one from the order later.
     let depositLinkUrl = "";
     let depositLinkId = "";
     let squareOrderId = "";
@@ -4759,7 +4765,7 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
               reference_id: orderId,
               line_items: [
                 {
-                  name: `${isDepositLink ? "Commission Deposit" : "Custom Order"} — ${existingQuote.styleName} (#${orderId.slice(-6)})`,
+                  name: `${isDepositLink ? "Commission Deposit" : "Custom Order"} — ${existingQuote.styleName} (#${displayOrderNumber({ id: orderId })})`,
                   quantity: "1",
                   base_price_money: {
                     amount: amountInCents,
@@ -4793,11 +4799,6 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       console.warn("[Quote Convert] Square deposit link notice:", sqErr.message);
     }
 
-    if (!depositLinkUrl) {
-      const origin = req.headers.origin || "https://hookandchain.co";
-      depositLinkUrl = `${origin}/?commission_order=${encodeURIComponent(orderId)}&deposit=${linkAmount.toFixed(2)}`;
-    }
-
     const addOnSummary =
       Array.isArray(bd?.addOns) && bd.addOns.length > 0
         ? bd.addOns.map((a) => `${a.name} (+$${Number(a.amount).toFixed(2)})`).join(", ")
@@ -4808,15 +4809,8 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
         action: "order_created",
         actor: "Studio Admin",
         timestamp: nowIso,
-        summary: `Converted accepted Quote #${existingQuote.id.slice(-6)} into Order #${orderId.slice(-6)}`,
-        oldValue: `Quote #${existingQuote.id} (${existingQuote.status})`,
-        newValue: `Order #${orderId} · Total $${total.toFixed(2)} · Deposit Due $${depositOwed.toFixed(2)}`,
+        summary: `Order created from quote ${quoteNumber(existingQuote)}`,
         changes: [
-          {
-            field: "Converted Quote",
-            oldValue: `Quote #${existingQuote.id}`,
-            newValue: `Order #${orderId}`
-          },
           {
             field: "Itemized Price",
             oldValue: `$${Number(bd?.basePrice || total).toFixed(2)} Base`,
@@ -4856,7 +4850,7 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       );
     }
 
-    logEntries.push(
+    if (depositLinkUrl) logEntries.push(
       createActivityLogEntry({
         action: "balance_link_sent",
         actor: "Studio Admin",
@@ -4919,7 +4913,7 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       balancePaymentLinkUrl: depositLinkUrl,
       balancePaymentLinkId: depositLinkId,
       balanceSquareOrderId: squareOrderId,
-      balanceLinkAmount: linkAmount,
+      balanceLinkAmount: depositLinkUrl ? linkAmount : 0,
       balanceLinkOutdated: false,
       status: "Placed",
       source: "quote_conversion",
@@ -4942,10 +4936,18 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
     const cleanQuote = sanitizeForFirestore(updatedQuote);
     const db = getFirestoreInstance();
     if (db) {
-      const batch = db.batch();
-      batch.set(db.collection("orders").doc(orderId), orderForRecords(newOrder), { merge: true });
-      batch.set(db.collection("quotes").doc(String(existingQuote.id)), cleanQuote, { merge: true });
-      await batch.commit();
+      const ofQuote = db.collection("quotes").doc(String(existingQuote.id));
+      const first = await db.runTransaction(async (tx: any) => {
+        const quote = (await tx.get(ofQuote)).data();
+        const other = quote?.convertedOrderId && quote.convertedOrderId !== existingQuote.convertedOrderId
+          ? await tx.get(db.collection("orders").doc(quote.convertedOrderId))
+          : null;
+        if (other?.exists) return { order: { id: other.id, ...other.data() }, quote: { ...quote, id: ofQuote.id } };
+        tx.set(db.collection("orders").doc(orderId), orderForRecords(newOrder), { merge: true });
+        tx.set(ofQuote, cleanQuote, { merge: true });
+        return null;
+      });
+      if (first) return alreadyMade(first.order, first.quote);
     }
     await syncStudioOrderLocalCache(newOrder);
     await followSave("quotes", String(existingQuote.id), cleanQuote);
@@ -6084,6 +6086,10 @@ app.post("/api/orders/:id/studio-email", requireAdminAuth, async (req, res) => {
         updatedOrder: {
           ...existing,
           ...(kind === "review" ? { reviewRequestDispatched: true, reviewRequestDispatchedAt: sentAt } : {}),
+          // The one that went out by itself, or failed to: the customer has it now
+          ...(kind === "confirmation" && existing.confirmationEmailSentAt
+            ? { confirmationEmailStatus: "sent", confirmationEmailSentAt: sentAt, confirmationEmailError: null }
+            : {}),
           emailsSent: [...(Array.isArray(existing.emailsSent) ? existing.emailsSent : []), { kind, at: sentAt }].slice(-30),
           activityLog: [
             ...(Array.isArray(existing.activityLog) ? existing.activityLog : []),

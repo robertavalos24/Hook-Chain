@@ -1,11 +1,14 @@
 /**
- * What an order's row says on the Orders page, and what the Today page counts.
+ * What an order's row says on the Orders page, what the studio calls an order, and what the Today page counts.
  * The steps and their names follow the Production board, so every screen agrees.
  */
+import { customerRealName } from './customerName';
 import { dayOf, placedTime } from './dallasDay';
-import { isOrderFinished } from './orderStatus';
+import { displayOrderNumber } from './orderNumber';
+import { isDonatedBag, isOrderFinished } from './orderStatus';
 import { getCarrierTrackingUrl, isPickupOrder, normalizeOrderPayments, normalizeShippingCarrier } from './orderPayments';
 import { BOARD_COLUMN_TITLES, boardColumnFor, boardNextStep, isAlreadyMade, isOnBoard, type BoardColumnId } from './productionBoard';
+import { emailOnOrder } from './orderStatusEmail';
 import { howSold, orderDelivery } from './salePlace';
 
 export interface StatusChoice {
@@ -293,6 +296,29 @@ export function newestFirst<T = any>(orders: T[]): T[] {
     .sort((a, b) => b.day.localeCompare(a.day) || b.time - a.time)
     .map((item) => item.order);
 }
+
+const idOf = (order: any): string => String(order?.id || order?.orderId || '');
+
+/** Each order's number in the studio, by its id. The first one placed is #0. */
+export function orderNumbers(orders: any[]): Map<string, number> {
+  const inTurn = [...orders].sort((a, b) => placedTime(a) - placedTime(b));
+  return new Map(inTurn.map((order, number) => [idOf(order), number]));
+}
+
+/**
+ * What the studio calls an order in its windows and messages: "Order #29 for Ana Ruiz", with the number on its row.
+ * One that was only just made isn't among `orders` yet, and has the number its row is about to show.
+ */
+export function orderName(order: any, orders: any[]): string {
+  const isListed = orders.some((other) => idOf(other) === idOf(order));
+  const number = orderNumbers(isListed ? orders : [...orders, order]).get(idOf(order));
+  const name = customerRealName(order);
+  return `Order #${number}${name ? ` for ${name}` : ''}`;
+}
+
+/** The other number an order has, for when a customer writes about it. Nothing when nobody was emailed: a donation, or no address on it. */
+export const customersNumber = (order: any): string =>
+  isDonatedBag(order) || !emailOnOrder(order) ? '' : `#${displayOrderNumber(order)} in the customer's emails`;
 
 /** The newest orders, donated bags left out. */
 export function latestOrders<T = any>(orders: T[], limit = 5): T[] {

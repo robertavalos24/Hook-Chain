@@ -219,7 +219,7 @@ assert.strictEqual(unsentStatusEmail({ ...posted, emailsSent: [failed] }), null,
     for (const around of page.matchAll(/className="(fixed inset-0 [^"]*items-(?:center|end)[^"]*)"/g)) {
       const box = page.slice(around.index! + around[0].length).match(/className="([^"]*max-w-[^"]*)"/)![1];
       const line = page.slice(0, around.index).split("\n").length;
-      if (!/overflow-y-auto|max-h-\[/.test(`${around[1]} ${box}`)) stuck.push(`src/${file}:${line}`);
+      if (!/overflow-y-auto|max-h-(?:\[|full)/.test(`${around[1]} ${box}`)) stuck.push(`src/${file}:${line}`);
       popUps++;
     }
   }

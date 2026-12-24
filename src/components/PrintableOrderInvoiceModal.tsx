@@ -1,5 +1,6 @@
 import React from 'react';
-import { Printer, Download, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Printer, Download, CheckCircle2, AlertTriangle } from 'lucide-react';
+import CloseButton from './CloseButton';
 import CloseOnEscape from './CloseOnEscape';
 import {
   normalizeOrderPayments,
@@ -534,14 +535,14 @@ export const PrintableOrderInvoiceModal: React.FC<
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Action Bar (Hidden when printing) */}
-        <div className="px-6 py-4 bg-[#FAF8F5] border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-2">
+        <div className="px-6 py-4 bg-[#FAF8F5] border-b border-stone-200 flex flex-wrap items-center gap-3 print:hidden">
+          <div className="mr-auto flex items-center gap-2">
             <Printer size={17} className="text-[#7A5D33]" />
             <span className="font-serif font-bold text-base text-[#1C1917]">
               Invoice and receipt
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="order-last w-full sm:order-none sm:w-auto flex items-center gap-2">
             <button
               type="button"
               data-testid="invoice-gift-slip-toggle"
@@ -574,16 +575,8 @@ export const PrintableOrderInvoiceModal: React.FC<
               <Printer size={14} />
               <span>Print invoice</span>
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 text-stone-400 hover:text-stone-700 rounded-lg hover:bg-stone-200/60 transition-colors cursor-pointer"
-              title="Close"
-              aria-label="Close"
-            >
-              <X size={18} />
-            </button>
           </div>
+          <CloseButton onClick={onClose} />
         </div>
 
         {giftSlip && (

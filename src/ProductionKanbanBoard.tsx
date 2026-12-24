@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, MoreHorizontal, X } from 'lucide-react';
+import CloseOnEscape from './components/CloseOnEscape';
 import EmailCustomerModal from './components/EmailCustomerModal';
 import type { FirestoreOrderRecord } from './lib/firebase';
 import { applyOrderPaymentFields } from './lib/orderPayments';
-import { orderStatusLabel } from './lib/orderRows';
+import { orderName, orderNumbers, orderStatusLabel } from './lib/orderRows';
 import { useBodyScrollLock } from './lib/useBodyScrollLock';
 import {
   BOARD_COLUMN_TITLES,
@@ -99,15 +100,18 @@ export function ProductionKanbanBoard({
     [orders, localOrderOverrides]
   );
 
+  const nameOf = (order: any) => orderName(order, orders);
+
   // An empty colour from the Orders page means "the name already says it", so it is passed on as it is.
   const bagNameOf = (order: any) => boardBagName(order, resolveModel?.(order), resolveColor ? resolveColor(order) : undefined);
 
   const { columns, shownCount } = useMemo(() => {
     const today = new Date();
+    const numbers = orderNumbers(orders);
     const grouped: Record<BoardColumnId, any[]> = { pending: [], in_production: [], ready_fulfillment: [], completed: [] };
     let count = 0;
     for (const order of boardOrders) {
-      if (!matchesOrderSearch(order, filterQuery, bagNameOf(order))) continue;
+      if (!matchesOrderSearch(order, filterQuery, bagNameOf(order), numbers.get(String(order.id)))) continue;
       grouped[boardColumnFor(order)].push(order);
       count++;
     }
@@ -115,12 +119,9 @@ export function ProductionKanbanBoard({
       grouped[id] = sortBoardColumn(grouped[id], id, today);
     });
     return { columns: grouped, shownCount: count };
-  }, [boardOrders, filterQuery, resolveModel, resolveColor]);
+  }, [orders, boardOrders, filterQuery, resolveModel, resolveColor]);
 
   const detailsOrder = detailsOrderId ? boardOrders.find((o) => String(o.id) === detailsOrderId) || null : null;
-  const anotherPopupIsOpen = Boolean(
-    recordPaymentOrder || balanceLinkOrder || printInvoiceOrder || shippingLabelOrder || editOrderTarget || emailOrder
-  );
 
   const closeDetails = () => {
     setDetailsOrderId(null);
@@ -352,9 +353,9 @@ export function ProductionKanbanBoard({
       {detailsOrder && (
         <BoardOrderDetails
           order={detailsOrder}
+          name={nameOf(detailsOrder)}
           bagName={bagNameOf(detailsOrder)}
           isBusy={savingIds.includes(String(detailsOrder.id))}
-          canCloseWithEscape={!anotherPopupIsOpen}
           onClose={closeDetails}
           onMove={async (step) => {
             closeDetails();
@@ -371,11 +372,11 @@ export function ProductionKanbanBoard({
       )}
 
       {/* These open over the order's details, so they come after it. */}
-      {recordPaymentOrder && <RecordPaymentModal key={recordPaymentOrder.id} order={recordPaymentOrder} onClose={() => setRecordPaymentOrder(null)} onPaymentRecorded={applyUpdatedOrder} />}
-      {balanceLinkOrder && <SendBalanceLinkModal key={balanceLinkOrder.id} order={balanceLinkOrder} onClose={() => setBalanceLinkOrder(null)} onLinkCreated={applyUpdatedOrder} />}
-      {shippingLabelOrder && <ShippingLabelModal key={shippingLabelOrder.id} order={shippingLabelOrder} onClose={() => setShippingLabelOrder(null)} />}
+      {recordPaymentOrder && <RecordPaymentModal key={recordPaymentOrder.id} order={recordPaymentOrder} name={nameOf(recordPaymentOrder)} onClose={() => setRecordPaymentOrder(null)} onPaymentRecorded={applyUpdatedOrder} />}
+      {balanceLinkOrder && <SendBalanceLinkModal key={balanceLinkOrder.id} order={balanceLinkOrder} name={nameOf(balanceLinkOrder)} onClose={() => setBalanceLinkOrder(null)} onLinkCreated={applyUpdatedOrder} />}
+      {shippingLabelOrder && <ShippingLabelModal key={shippingLabelOrder.id} order={shippingLabelOrder} name={nameOf(shippingLabelOrder)} onClose={() => setShippingLabelOrder(null)} />}
       {printInvoiceOrder && <PrintableOrderInvoiceModal key={printInvoiceOrder.id} order={printInvoiceOrder} onClose={() => setPrintInvoiceOrder(null)} />}
-      {editOrderTarget && <EditOrderModal key={editOrderTarget.id} order={editOrderTarget} onClose={() => setEditOrderTarget(null)} onOrderUpdated={applyUpdatedOrder} />}
+      {editOrderTarget && <EditOrderModal key={editOrderTarget.id} order={editOrderTarget} name={nameOf(editOrderTarget)} onClose={() => setEditOrderTarget(null)} onOrderUpdated={applyUpdatedOrder} />}
       {emailOrder && <EmailCustomerModal orders={[emailOrder]} onClose={() => setEmailOrder(null)} />}
     </div>
   );
@@ -383,9 +384,10 @@ export function ProductionKanbanBoard({
 
 interface BoardOrderDetailsProps {
   order: any;
+  /** What the studio calls the order, such as "Order #29 for Ana Ruiz" (orderName). */
+  name: string;
   bagName: string;
   isBusy: boolean;
-  canCloseWithEscape: boolean;
   onClose: () => void;
   onMove: (step: BoardStep) => void;
   onEmail: () => void;
@@ -400,9 +402,9 @@ interface BoardOrderDetailsProps {
 /** Everything about one order that the slim card leaves out. */
 function BoardOrderDetails({
   order,
+  name,
   bagName,
   isBusy,
-  canCloseWithEscape,
   onClose,
   onMove,
   onEmail,
@@ -419,15 +421,6 @@ function BoardOrderDetails({
   useEffect(() => {
     closeRef.current?.focus();
   }, []);
-
-  useEffect(() => {
-    if (!canCloseWithEscape) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [canCloseWithEscape, onClose]);
 
   const next = boardNextStep(order);
   const previous = boardPreviousStep(order);
@@ -450,14 +443,15 @@ function BoardOrderDetails({
       aria-labelledby="board-details-title"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="bg-[#FCFAF6] w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden" data-testid="board-details">
+      <CloseOnEscape close={onClose} />
+      <div className="bg-[#FCFAF6] w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-full flex flex-col overflow-hidden" data-testid="board-details">
         <div className="px-5 py-4 border-b border-stone-200 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 id="board-details-title" className="font-serif text-xl text-stone-900 break-words">
               {bagName}
             </h3>
             <p className="text-[13.5px] text-[#6E655C] mt-0.5">
-              {boardWho(order)}, {boardPrice(order)}
+              {name}, {boardPrice(order)}
             </p>
           </div>
           <button

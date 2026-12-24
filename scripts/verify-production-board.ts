@@ -242,5 +242,19 @@ assert.strictEqual(matchesOrderSearch(findMe, "7781", "Chelsea - Butter Yellow")
 assert.strictEqual(matchesOrderSearch(findMe, "ella", "Chelsea - Butter Yellow"), false);
 assert.strictEqual(matchesOrderSearch({ id: "x" }, "sam clutch", "Sam Clutch - Black"), true, "the name shown on the card can be searched");
 assert.strictEqual(matchesOrderSearch(findMe, "butter", "Chelsea"), true, "the yarn colour is searched even when the card's name does not say it");
+// By the number the studio shows, and by the one the customer reads in the emails.
+const numbered = order({ id: "comm_1788000029123_ab12c", customerName: "Ana Ruiz", customerEmail: "ana@example.com" });
+for (const [query, found] of [["#29", true], ["29", true], [" #29 ", true], ["#2", false], ["2", false], ["#290", false], ["#AB12C", true], ["#ab12c", true], ["ab12c", true], ["#ab1", false], ["#", true], ["#comm_1788000029123_ab12c", true]] as const) {
+  assert.strictEqual(matchesOrderSearch(numbered, query, "Chelsea", 29), found, `order #29, searched as "${query}"`);
+}
+assert.strictEqual(matchesOrderSearch(numbered, "29", "Chelsea", 4), false, "a few digits are a number, not a piece of the long one in the records");
+assert.strictEqual(matchesOrderSearch(numbered, "1788000029", "Chelsea", 4), true, "that one is still found by a good part of it");
+assert.strictEqual(matchesOrderSearch(numbered, "#4", "Chelsea", 4), true);
+assert.strictEqual(matchesOrderSearch({ ...numbered, orderNumber: "HC-7031" }, "#hc-7031", "Chelsea", 4), true, "the number in the customer's emails isn't always the end of the long one");
+assert.strictEqual(matchesOrderSearch({ ...numbered, customerContact: "214 555 0129" }, "#129", "Chelsea", 4), false, "with a # it is a number, not a piece of a phone number");
+assert.strictEqual(matchesOrderSearch({ ...numbered, customerContact: "214 555 0129" }, "129", "Chelsea", 4), true, "nor do they hide a phone number");
+assert.strictEqual(matchesOrderSearch({ ...numbered, customerPhone: "(214) 555-0129" }, "555-0129", "Chelsea", 4), true, "the phone number of an order from the website");
+assert.strictEqual(matchesOrderSearch(numbered, "#0", "Chelsea", 0), true, "the first order");
+assert.strictEqual(matchesOrderSearch(numbered, "#0", "Chelsea"), false, "one without a number isn't the first");
 
 console.log("production board checks passed");

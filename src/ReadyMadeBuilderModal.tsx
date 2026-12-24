@@ -2,6 +2,8 @@ import { photoAtWidth } from './utils/cloudinary';
 import * as React from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { X, Plus, Image as ImageIcon, Upload, Layers, ChevronDown, CheckCircle2, AlertTriangle } from 'lucide-react';
+import CloseButton from './components/CloseButton';
+import CloseOnEscape from './components/CloseOnEscape';
 import { validateDirectImageUrl } from './utils/cloudinary';
 import { dollars } from './lib/money';
 
@@ -309,12 +311,13 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
   return (
     <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+      <CloseOnEscape close={onClose} />
       <div
         data-testid="newbag-builder"
         role="dialog"
         aria-modal="true"
         aria-label="Add a bag to the shop"
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col"
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-full overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 shrink-0">
@@ -324,9 +327,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             </h2>
             <p className="text-sm text-stone-500">Pick the shape, yarn, handle and extras.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-2 hover:bg-stone-100 rounded-full text-stone-500 transition-colors">
-            <X size={20} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {/* Scrollable Body */}

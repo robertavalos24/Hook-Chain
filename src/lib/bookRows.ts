@@ -123,6 +123,7 @@ function entryRow(entry: any): BookRow {
 /** A row for the order, and one for what its yarn and one for what its leather bags cost to make. */
 function orderRows(order: any, recipes: any[], leatherBags: LeatherPiece[] | null): BookRow[] {
   const id = orderNumber(order);
+  const inNotes = `Order #${id}`;
   const donation = isDonatedBag(order);
   // An older order may only have a recipe's code, and an older donation only names its bag in the notes.
   const recipeId = order.recipeId || order.model || '';
@@ -138,7 +139,7 @@ function orderRows(order: any, recipes: any[], leatherBags: LeatherPiece[] | nul
     const place = event || text(order.eventName || order.customerName) || 'Resource Center Dallas';
     const amount = donationValue(order);
     return [{
-      ...same, id, category: 'donation', type: 'charitable_donation', place, customer: customerRealName(order), item, description: '', notes: `Order #${id}`,
+      ...same, id, category: 'donation', type: 'charitable_donation', place, customer: customerRealName(order), item, description: '', notes: inNotes,
       quantity: bagCount(order), amount, status: 'Completed', material, leatherShare: share
     }];
   }
@@ -160,7 +161,7 @@ function orderRows(order: any, recipes: any[], leatherBags: LeatherPiece[] | nul
   }];
 
   const costRow = (row: Pick<BookRow, 'id' | 'item' | 'description' | 'quantity' | 'amount' | 'material' | 'leatherShare' | 'costFrom'>): BookRow => ({
-    ...same, category: 'cogs', type: 'production_cogs', place: sale.who, customer: sale.customerName, notes: `Order #${id}`, status: 'Completed', ...row
+    ...same, category: 'cogs', type: 'production_cogs', place: sale.who, customer: sale.customerName, notes: inNotes, status: 'Completed', ...row
   });
   // The leather bags' own cost is kept apart from the yarn, so each type adds up by itself.
   if (counts && !typed && leatherCost > 0) {

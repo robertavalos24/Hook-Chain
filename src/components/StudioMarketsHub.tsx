@@ -8,7 +8,6 @@ import {
   Pencil,
   Trash2,
   ExternalLink,
-  X,
   QrCode,
   TrendingUp,
   Store,
@@ -17,6 +16,8 @@ import {
   Search,
   AlertCircle
 } from 'lucide-react';
+import CloseButton from './CloseButton';
+import CloseOnEscape from './CloseOnEscape';
 import {
   subscribeToMarkets,
   addFirestoreMarket,
@@ -154,16 +155,6 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
     setIsModalOpen(false);
     setEditingMarket(null);
   };
-
-  // Escape closes the pop-up, unless a save is on its way.
-  useEffect(() => {
-    if (!isModalOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isModalOpen, isSaving]);
 
   // What sold where. A sale rung up at the studio is not a market sale, and a bag given away is not a sale.
   const sales = useMemo(() => summarizeSalesByPlace(orders, markets), [orders, markets]);
@@ -666,20 +657,13 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
           aria-modal="true"
           aria-labelledby="market-form-title"
         >
-          <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <CloseOnEscape close={closeModal} busy={isSaving} />
+          <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-4 max-h-full overflow-y-auto">
             <div className="flex items-center justify-between gap-3 border-b border-stone-100 pb-3">
               <h3 id="market-form-title" className="font-serif font-bold text-xl text-stone-900">
                 {editingMarket ? 'Change market' : 'Add a market'}
               </h3>
-              <button
-                type="button"
-                data-testid="market-close"
-                aria-label="Close"
-                onClick={closeModal}
-                className="w-10 h-10 inline-flex items-center justify-center text-stone-500 hover:text-stone-800 rounded-full hover:bg-stone-100 cursor-pointer"
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
+              <CloseButton onClick={closeModal} testId="market-close" />
             </div>
 
             <form onSubmit={saveMarket} data-testid="market-form" className="space-y-4 text-sm font-sans">

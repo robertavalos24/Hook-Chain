@@ -377,6 +377,8 @@ html[data-site="studio"] .rounded-3xl { border-radius: 6px; }
 html[data-site="studio"] .hc-app-root .bg-white { background-color: #FCFAF6; }
 html[data-site="studio"] .hc-app-root .bg-\[\#FAF8F5\],
 html[data-site="studio"] .hc-app-root .bg-\[\#FAF9F6\] { background-color: #F5F0E8; }
+/* A sign keeps its size next to a long text, which takes another line instead */
+html[data-site="studio"] svg.lucide { flex-shrink: 0; max-width: none; }
 /* The button bar of a pop-up lies over the end of its form: what the browser brings into view there (a box left empty, or the next one with Tab) stops above it */
 html[data-site="studio"] .overflow-y-auto:has(form .sticky) { scroll-padding-bottom: 9rem; }
 /* Keyboard focus is always visible */

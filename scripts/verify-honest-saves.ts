@@ -76,7 +76,7 @@ const SHOP: Record<string, unknown> = {
     id: "q1", customerName: "Ana", status: "draft", styleName: "Chelsea", yarnColorName: "Navy", createdAt: THEN,
     messages: [{ id: "msg1", date: THEN, type: "quote", recipient: "Ana", subject: "Your quote", status: "sent" }]
   },
-  "quotes/q0": { id: "q0", customerName: "Fay", status: "accepted", convertedOrderId: "gone", styleName: "Ella B", yarnColorName: "Sand", createdAt: "2026-11-01T10:00:00.000Z" }, // its order was deleted
+  "quotes/q0": { id: "q0", customerName: "Fay", status: "accepted", convertedOrderId: "gone", styleName: "Ella B", yarnColorName: "Sand", breakdown: { basePrice: 90, addOns: [], finalTotal: 90, depositDue: 40 }, createdAt: "2026-11-01T10:00:00.000Z" }, // its order was deleted
   "commissionSteps/s1": { id: "s1", title: "Strap", order: 0, options: [], selectionType: "single", isRequired: true },
   "commissionSteps/s2": { id: "s2", title: "Lining", order: 1, options: [], selectionType: "single", isRequired: false },
   "commissionVariations/w1": { name: "Gold chain", surcharge: 5, isActive: true },
@@ -538,7 +538,8 @@ async function run() {
     "add an entry to the books", "add a donation entry to the books", "edit an entry", "make an entry another kind", "edit the donation of a bag", "delete an entry", "clear all expenses",
     "add a recipe", "edit a recipe", "delete a recipe", "add a market", "edit a market", "delete a market",
     "social links", "the first photo", "the story", "the deposit", "the price builder",
-    "add an order step", "edit an order step", "move the order steps", "delete an order step"
+    "add an order step", "edit an order step", "move the order steps", "delete an order step",
+    "save a quote", "change a quote's status", "make a quote an order", "delete a quote"
   ];
   for (const what of SENT_AGAIN) {
     const save = SAVES.find(([each]) => each === what)!;
@@ -592,6 +593,35 @@ async function run() {
     return (await saved(at)) || {};
   };
   check((await after("make a quote an order", "quotes/q1")).status === "accepted", "a quote that became an order is still open");
+
+  // A quote becomes one order, also when it is pressed twice or two devices do it at once
+  {
+    const become = (id: string) => ask("POST", `/api/quotes/${id}/convert-to-order`, { depositDue: 40 });
+    const newOrders = async () => (await paths("orders")).filter((at) => !(at in SHOP));
+    await tell({ seed: SHOP });
+    const [first, second] = [await become("q1"), await become("q1")];
+    check(saidYes(second) && (await newOrders()).length === 1, `a quote that is turned into an order twice makes ${(await newOrders()).join(" and ")}`);
+    check(second.body.order?.id === first.body.order.id && second.body.quote?.convertedOrderId === first.body.order.id, `the second press is answered with ${second.body.order?.id}`);
+    await tell({ seed: SHOP });
+    await tell({ meanwhile: { "quotes/q1": { ...SHOP["quotes/q1"], status: "accepted", convertedOrderId: "o1" } } });
+    const beaten = await become("q1");
+    check(beaten.body.order?.id === "o1" && !(await newOrders()).length, `a quote that another device turned into an order meanwhile makes ${(await newOrders()).join(" and ")}, and is answered with ${beaten.body.order?.id}`);
+    await tell({ seed: SHOP });
+    await tell({ meanwhile: { "quotes/q1": { ...SHOP["quotes/q1"], status: "accepted", convertedOrderId: "deleted_since" } } });
+    const other = await become("q1");
+    check((await newOrders()).length === 1 && other.body.order?.id !== "deleted_since", `a quote whose order another device made and deleted meanwhile is answered with ${other.body.order?.id}`);
+    await tell({ seed: SHOP });
+    await tell({ squareRefuses: 500 });
+    const anew = await become("q0"); // its order was deleted
+    await tell({ squareRefuses: false });
+    check((await newOrders()).length === 1 && (await saved("quotes/q0")).convertedOrderId === anew.body.order?.id, "a quote whose order was deleted can't become one again");
+    // When Square makes no deposit link there is none, and none is made up: that one led to the home page
+    const links = (kept: any) => [kept.depositPaymentLinkUrl, kept.balancePaymentLinkUrl, kept.depositLinkUrl].filter(Boolean);
+    check(!anew.body.depositLinkUrl && !links(anew.body.order).length && !links(await saved("quotes/q0")).length, `a deposit link that Square didn't make: ${anew.body.depositLinkUrl}`);
+    check(!anew.body.order.balanceLinkAmount, `no link, but it is said to be for ${anew.body.order.balanceLinkAmount}`);
+    const history = JSON.stringify(anew.body.order.activityLog);
+    check(history.includes("from quote #Q0") && !/link/i.test(history), `the new order's history: ${history}`);
+  }
   check((await after("the price builder", "settings/general")).laborRate === 20, "the settings go on with the price builder's old rate");
   check((await after("a customer waits for a variation", "waitlists/new_1")).stepId === "s1", "the waitlist doesn't say which step it is about");
   const synced = await after("the general save: an order", "orders/o1");

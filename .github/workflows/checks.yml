@@ -66,6 +66,8 @@ jobs:
         run: npm run test:yarn-bag-cost
       - name: Bag counts, amounts, emails and pop-ups in the studio
         run: npm run test:studio-basics
+      - name: Every studio window closes with Escape, keeps what is typed and says what it is about
+        run: npm run test:studio-windows
       - name: Bag counts when a bag is sold, held, given away or put back
         run: npm run test:bag-counts
       - name: The same through the built server

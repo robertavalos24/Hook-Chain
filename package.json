@@ -47,6 +47,7 @@
     "test:edit-windows": "tsx scripts/verify-edit-windows.ts",
     "test:yarn-bag-cost": "tsx scripts/verify-yarn-bag-cost.ts",
     "test:studio-basics": "tsx scripts/verify-studio-basics.ts",
+    "test:studio-windows": "tsx scripts/verify-studio-windows.ts",
     "test:bag-counts": "tsx scripts/verify-bag-counts.ts",
     "test:bag-routes": "tsx scripts/verify-bag-routes.ts",
     "test:books": "tsx scripts/verify-books.ts",

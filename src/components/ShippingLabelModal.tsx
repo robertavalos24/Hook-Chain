@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Printer, Tag, X } from 'lucide-react';
+import { AlertTriangle, Printer, Tag } from 'lucide-react';
+import CloseButton from './CloseButton';
 import CloseOnEscape from './CloseOnEscape';
 import { customerRealName } from '../lib/customerName';
 import {
@@ -14,6 +15,8 @@ import {
 
 interface ShippingLabelModalProps {
   order: any;
+  /** What the studio calls the order, such as "Order #29 for Ana Ruiz" (orderName). */
+  name: string;
   onClose: () => void;
 }
 
@@ -48,7 +51,7 @@ function printDocument(html: string) {
   frame.srcdoc = html;
 }
 
-export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, onClose }) => {
+export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, name, onClose }) => {
   const [returnAddress, setReturnAddress] = useState(readSavedReturnAddress);
   const [toName, setToName] = useState(() => customerRealName(order));
   const [toAddress, setToAddress] = useState(() => String(order.shippingAddress || ''));
@@ -78,31 +81,20 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, o
     <div
       data-testid="shipping-label-modal"
       className="fixed inset-0 z-50 bg-stone-900/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-      onClick={onClose}
     >
       <CloseOnEscape close={onClose} />
       <div
         className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto animate-fadeIn"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3 bg-[#FAF8F5] border-b border-stone-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <Tag size={17} className="text-[#7A5D33] shrink-0" />
             <div className="min-w-0">
-              <div className="font-serif font-bold text-base text-[#1C1917] leading-tight">Shipping label</div>
-              {data.orderId && (
-                <div className="font-mono text-[11px] text-stone-500 truncate">{data.orderId}</div>
-              )}
+              <div className="font-serif font-bold text-base text-[#1C1917] leading-tight">Print address label</div>
+              <div className="text-[11px] text-stone-500 truncate">{name}</div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-stone-400 hover:text-stone-700 rounded-lg hover:bg-stone-200/60 transition-colors cursor-pointer"
-            aria-label="Close shipping label"
-          >
-            <X size={18} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <div className="p-5 grid gap-5 md:grid-cols-[1fr_auto]">

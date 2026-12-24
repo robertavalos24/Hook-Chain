@@ -1,8 +1,9 @@
 import { photoAtWidth } from '../utils/cloudinary';
 import React, { useState } from 'react';
-import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
+import { Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { bagChanges, bagForm, type BagForm } from '../lib/bagEdit';
+import CloseButton from './CloseButton';
 import CloseOnEscape from './CloseOnEscape';
 import { bagHandle, bagShape, handleChoices, shapeChoices } from '../lib/bagShape';
 
@@ -59,9 +60,9 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     : 'For sale';
 
   return (
-    <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div 
-        className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 my-8 animate-in fade-in zoom-in-95 duration-150"
+        className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-lg max-h-full overflow-y-auto p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-bag-title"
@@ -71,15 +72,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
           <h3 id="edit-bag-title" className="font-serif font-bold text-lg text-stone-900">
             Edit bag
           </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors"
-            title="Close"
-            aria-label="Close"
-          >
-            <X size={18} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -293,7 +286,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
             <p className="mt-1 text-[11px] text-stone-500">Shoppers read this on the bag's page, under "About this bag".</p>
           </div>
 
-          <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 space-y-2.5">
+          <div className="sticky -bottom-6 -mb-6 z-20 bg-white pt-3 pb-5 border-t border-stone-200 space-y-2.5">
             {error && (
               <p role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
                 {error}

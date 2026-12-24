@@ -4,11 +4,11 @@ import { Search, X, ShoppingBag, Package, User, Briefcase } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { customerLabel, customerRealName } from '../lib/customerName';
 import { dollars } from '../lib/money';
-import { orderStatusLabel } from '../lib/orderRows';
+import { orderNumbers, orderStatusLabel } from '../lib/orderRows';
+import { matchesOrderSearch } from '../lib/productionBoard';
 import { bagState, bagStateLabel, isDonatedReadyMadePiece } from '../lib/readyMadeStock';
 import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
 import { bagNameFrom } from '../lib/saleMaterial';
-import { howSold } from '../lib/salePlace';
 
 type Result =
   | { kind: 'order'; key: string; title: string; detail: string; item: any }
@@ -73,19 +73,21 @@ export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onO
 
     const orderHits: Result[] = [];
     const customers = new Map<string, { name: string; email: string; count: number; spent: number }>();
+    const numbers = orderNumbers(orders);
     for (const o of orders) {
       const name = customerRealName(o);
       const who = customerLabel(o);
       const email = String(o.customerEmail || (String(o.customerContact || '').includes('@') ? o.customerContact : '') || '').trim();
       const bag = bagNameFrom(o, ['bagName', 'recipeName', 'model'], '');
       const status = orderStatusLabel(o.status);
-      const hay = norm([who, email, o.customerPhone, o.id, o.orderId, bag, o.yarnColorName, o.status, status, howSold(o), o.giftNote].join(' '));
-      if (hit(hay)) {
+      const number = numbers.get(String(o.id || o.orderId));
+      const more = norm([o.status, status, o.giftNote].join(' '));
+      if (words.every((word) => more.includes(word) || matchesOrderSearch(o, word, bag, number))) {
         orderHits.push({
           kind: 'order',
           key: `o-${o.id || o.orderId}`,
           title: who,
-          detail: [bag, status, money(o.total ?? o.totalPrice ?? o.totalAmount ?? o.customPrice)].filter(Boolean).join(', '),
+          detail: [`#${number}`, bag, status, money(o.total ?? o.totalPrice ?? o.totalAmount ?? o.customPrice)].filter(Boolean).join(', '),
           item: o
         });
       }

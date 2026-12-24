@@ -1,6 +1,7 @@
 /**
  * Checks what an order's row says on the Orders page and what the Today page counts:
- * the status box, the one next-step button, the "..." menu, and the orders-in-progress numbers.
+ * the status box, the one next-step button, the "..." menu, the orders-in-progress numbers, and what the studio calls an
+ * order in its windows and messages.
  * Run: npm run test:order-rows
  */
 import assert from "assert";
@@ -18,8 +19,12 @@ import {
   orderShippingAddress,
   todayPipeline,
   latestOrders,
-  newestFirst
+  newestFirst,
+  customersNumber,
+  orderName,
+  orderNumbers
 } from "../src/lib/orderRows";
+import { matchesQuoteSearch, quoteName, quoteNumber } from "../src/lib/quotes";
 import { boardNextStep, boardFlags } from "../src/lib/productionBoard";
 import { dayOf } from "../src/lib/dallasDay";
 
@@ -361,10 +366,48 @@ assert.deepStrictEqual(
 assert.strictEqual(listed[0].id, "boutique_1", "the list it was given stays as it was");
 assert.deepStrictEqual(newestFirst(null as any), []);
 
+// ---- What the studio calls an order ------------------------------------------------------
+// The number on its row and whose it is: the same in every window and message.
+const byNumber = [
+  order({ id: "comm_2", customerName: "Ben Ito", createdAt: iso(2026, 12, 12) }),
+  order({ id: "boutique_1", createdAt: iso(2026, 12, 10) }),
+  order({ id: undefined, orderId: "pos_3", customerName: "Walk-up Patron", createdAt: iso(2026, 12, 11) })
+];
+assert.deepStrictEqual([...orderNumbers(byNumber)], [["boutique_1", 0], ["pos_3", 1], ["comm_2", 2]], "the first one placed is #0");
+assert.strictEqual(byNumber[0].id, "comm_2", "the list it was given stays as it was");
+assert.strictEqual(orderName(byNumber[0], byNumber), "Order #2 for Ben Ito");
+assert.strictEqual(orderName(byNumber[1], byNumber), "Order #0 for Ana Ruiz");
+assert.strictEqual(orderName(byNumber[2], byNumber), "Order #1", "a walk-up customer gave no name");
+assert.strictEqual(orderName({ ...byNumber[0], customerName: "Ben Ito-Ray" }, byNumber), "Order #2 for Ben Ito-Ray", "with the name it has now");
+// One that was only just made isn't in the list yet: it has the number its row is about to show.
+assert.strictEqual(orderName(order({ id: "comm_4", customerName: "Cy Old", createdAt: iso(2026, 12, 13) }), byNumber), "Order #3 for Cy Old");
+assert.strictEqual(orderName(order({ id: "comm_4", customerName: "Cy Old", createdAt: iso(2026, 12, 1) }), byNumber), "Order #0 for Cy Old", "or the one for the day it was placed");
+assert.strictEqual(orderName(order({ id: "comm_4" }), []), "Order #0 for Ana Ruiz");
+
+// Customers know it by another number, the one in their emails. "Order details" has both.
+assert.strictEqual(customersNumber(order({ id: "comm_1796100000000_ab12c" })), "#AB12C in the customer's emails");
+assert.strictEqual(customersNumber(order({ id: "comm_1796100000000_ab12c", orderNumber: "HC-7" })), "#HC-7 in the customer's emails");
+assert.strictEqual(customersNumber(order({ id: "donation_1796100000000", isDonation: true })), "", "nobody is emailed about a donation");
+assert.strictEqual(customersNumber(order({ id: "pos_order_1797500000000", customerEmail: "", customerContact: "" })), "", "a walk-up customer who gave no address got no email");
+assert.strictEqual(customersNumber(order({ id: "hc_man_9", customerEmail: "", customerContact: "469 555 0199" })), "", "nor did one who only gave a phone number");
+assert.strictEqual(customersNumber(order({ id: "comm_1796100000000_ab12c", customerEmail: "", customerContact: "ana@example.com" })), "#AB12C in the customer's emails", "older orders keep the address there");
+
 // ---- The address "Copy address" copies --------------------------------------------------
 assert.strictEqual(orderShippingAddress(order({ shippingAddress: "  100 Main St, Dallas, TX 75201 " })), "100 Main St, Dallas, TX 75201");
 assert.strictEqual(orderShippingAddress(pickup({ shippingAddress: "100 Main St, Dallas, TX 75201" })), "", "a pickup order is not posted anywhere");
 assert.strictEqual(orderShippingAddress(order({ shippingAddress: undefined })), "");
 assert.strictEqual(sameDay[0].id, "first", "the list given is not reordered");
+
+// ---- And what it calls a quote: the short number on its row ----
+const quote: any = { id: "hc_quote_17881ab2cd", customerName: "Ana Ruiz", customerEmail: "ana@example.com", customerPhone: "214-555-0100", styleName: "Sam Clutch", yarnDisplayLabel: "Navy (Premium)", notes: "For a wedding" };
+assert.strictEqual(quoteNumber(quote), "#1AB2CD");
+assert.strictEqual(quoteName(quote), "Quote #1AB2CD for Ana Ruiz");
+assert.strictEqual(quoteName({ ...quote, customerName: "Atelier Patron" }), "Quote #1AB2CD", "nobody gave that name");
+for (const typed of ["", " ", "#", "#1ab2cd", "1AB2CD", "ana", "RUIZ", "ana@", "555-0100", "sam", "navy", "wedding", "hc_quote_17881"]) {
+  assert.strictEqual(matchesQuoteSearch(quote, typed), true, `"${typed}" finds the quote`);
+}
+for (const typed of ["bea", "#ana", "ab2", "17", "patron"]) assert.strictEqual(matchesQuoteSearch(quote, typed), false, `"${typed}" doesn't`);
+assert.strictEqual(matchesQuoteSearch({ ...quote, customerName: "Atelier Patron" }, "no name"), true, "its row says so");
+assert.strictEqual(matchesQuoteSearch({ ...quote, customerName: "Atelier Patron" }, "patron"), false, "and that is nowhere on the row");
 
 console.log("order row checks passed");
