@@ -3414,12 +3414,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       {isQuickAddOpen && <QuickAddBagSheet onClose={() => setIsQuickAddOpen(false)} onCreate={saveNewReadyMadeBag} />}
 
-      <IosWidgetSetupModal
-        open={isIosWidgetOpen}
-        liveSummary={buildOrderWidgetSummary(orders)}
-        onClose={() => setIsIosWidgetOpen(false)}
-        showToast={showToast}
-      />
+      {isIosWidgetOpen && (
+        <IosWidgetSetupModal
+          open={isIosWidgetOpen}
+          liveSummary={buildOrderWidgetSummary(orders)}
+          onClose={() => setIsIosWidgetOpen(false)}
+          showToast={showToast}
+        />
+      )}
 
       {/* Phone tab bar: the four screens used most, the register, and the full menu */}
       {activeTab !== 'pos' && (
