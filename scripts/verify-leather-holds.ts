@@ -159,6 +159,27 @@ async function run() {
   assert.ok((await saved(`orders/${lateId}`)).notes.startsWith("Check this one"));
   assert.strictEqual((await piece()).status, "available");
 
+  // ---- The phone widget follows a hold from the start, and has the bag once ----
+  await seed();
+  assert.strictEqual((await ask("POST", "/api/widget-feed")).status, 200);
+  /** The held bags in the widget's list, once it says this. The list follows a change within a second or so. */
+  const onWidget = async (expected: string[][]) => {
+    let shown: string[][] = [];
+    for (let tries = 0; tries < 60; tries++, await new Promise((done) => setTimeout(done, 100))) {
+      shown = (await ask("GET", "/api/widget-feed")).body.summary.onHold.map((card: any) => [card.bagName, card.customerFirstName, card.holdNote]);
+      if (JSON.stringify(shown) === JSON.stringify(expected)) return;
+    }
+    assert.deepStrictEqual(shown, expected);
+  };
+  await mark("on-hold");
+  await onWidget([["Belgrave 25 - Orange", "", "No deposit asked for"]]);
+  await mark("available");
+  await onWidget([]);
+  await hold();
+  await onWidget([["Belgrave 25 - Orange", "Ana", "Deposit not paid"]]);
+  await squareTells(paymentFor(await lastAsked()));
+  await onWidget([["Belgrave 25 - Orange", "Ana", "Waiting on the rest of the price"]]);
+
   // ---- An order that the studio deletes stays deleted, however often Square writes ----
   await seed();
   await hold();

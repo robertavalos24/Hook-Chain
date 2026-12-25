@@ -140,7 +140,8 @@ export default function IosWidgetSetupModal({ open, liveSummary, onClose, showTo
   const [feedSummary, setFeedSummary] = useState<OrderWidgetSummary>(emptyOrderWidgetSummary());
   const [problem, setProblem] = useState('');
 
-  const preview = liveSummary || feedSummary;
+  // The saved list also has the leather bags on hold; the studio's orders alone don't.
+  const preview = token && feedSummary.updatedAt ? feedSummary : liveSummary;
 
   const applyReply = (data: WidgetFeedReply) => {
     if (data.token) setToken(data.token);
