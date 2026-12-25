@@ -1,10 +1,12 @@
 /**
  * Compact, PII-free order summary for the studio's iOS Home Screen widget.
  * Being Made follows the Production board's New and Crocheting columns.
- * On Hold is Delayed / On hold, and a leather bag whose deposit is paid while the rest is still owed.
+ * On Hold is Delayed / On hold, a leather bag whose deposit is paid while the rest is still owed, and
+ * every leather bag marked On hold that has no order yet.
  */
 import { customerFirstName, customerRealName } from './customerName';
-import { isHeldOwing } from './heldBags';
+import { isHeldOwing, type HoldDeposit } from './heldBags';
+import { leatherBagName, type LeatherPiece } from './leatherPieces';
 import { displayOrderNumber } from './orderNumber';
 import { isDonatedBag, isOrderFinished } from './orderStatus';
 import { orderStatusLabel } from './orderRows';
@@ -140,8 +142,37 @@ function sortCards(orders: any[], today: Date): any[] {
   return [...orders].sort((a, b) => (rank.get(a) as number) - (rank.get(b) as number));
 }
 
-/** Builds the widget feed from the studio's order list. Never copies email, phone, address, or payment fields. */
-export function buildOrderWidgetSummary(orders: any[], today: Date = new Date()): OrderWidgetSummary {
+/** A bag from Admin → Leather bags, with the hold it is under when a deposit was asked for. */
+export type HeldLeatherBag = Pick<LeatherPiece, 'id' | 'name' | 'colour' | 'status' | 'updatedAt'> & {
+  holdId?: string;
+  deposit?: Pick<HoldDeposit, 'customerName' | 'status'>;
+};
+
+/** Leather bags on hold that no order speaks for: the order is only made once the deposit is paid. */
+function bagsHeldWithoutOrder(bags: HeldLeatherBag[], orders: any[]): HeldLeatherBag[] {
+  const orderIds = new Set((orders || []).map((order) => String(order?.id || order?.orderId || '')));
+  return (bags || []).filter((bag) => bag?.status === 'on-hold' && !(bag.holdId && orderIds.has(bag.holdId)));
+}
+
+function cardForHeldBag(bag: HeldLeatherBag): WidgetOrderCard {
+  const { deposit } = bag;
+  const holdNote = !deposit ? 'No deposit asked for' : deposit.status === 'paid' ? 'Deposit paid' : 'Deposit not paid';
+  return {
+    id: String(bag.id || ''),
+    shortCode: '',
+    bagName: leatherBagName(bag),
+    customerFirstName: deposit ? customerFirstName(deposit.customerName) : '',
+    statusLabel: 'On hold',
+    holdNote,
+    dueDate: '',
+    dueLabel: '',
+    createdAt: isoStamp(bag.updatedAt),
+    updatedAt: isoStamp(bag.updatedAt)
+  };
+}
+
+/** Builds the widget feed from the studio's orders and its held leather bags. Never copies email, phone, address, or payment fields. */
+export function buildOrderWidgetSummary(orders: any[], today: Date = new Date(), leatherBags: HeldLeatherBag[] = []): OrderWidgetSummary {
   const inProgressOrders: any[] = [];
   const onHoldOrders: any[] = [];
   for (const order of orders || []) {
@@ -149,12 +180,15 @@ export function buildOrderWidgetSummary(orders: any[], today: Date = new Date())
     if (bucket === 'inProgress') inProgressOrders.push(order);
     else if (bucket === 'onHold') onHoldOrders.push(order);
   }
+  const heldBags = bagsHeldWithoutOrder(leatherBags, orders);
+  // Held bags first: they have no due date, and the end of a long list is cut off.
+  const onHold = [...heldBags.map(cardForHeldBag), ...sortCards(onHoldOrders, today).map((order) => cardFor(order, today))];
   return {
     updatedAt: today.toISOString(),
     inProgressCount: inProgressOrders.length,
-    onHoldCount: onHoldOrders.length,
+    onHoldCount: onHold.length,
     inProgress: sortCards(inProgressOrders, today).slice(0, WIDGET_LIST_CAP).map((order) => cardFor(order, today)),
-    onHold: sortCards(onHoldOrders, today).slice(0, WIDGET_LIST_CAP).map((order) => cardFor(order, today))
+    onHold: onHold.slice(0, WIDGET_LIST_CAP)
   };
 }
 

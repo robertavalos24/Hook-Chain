@@ -9,9 +9,12 @@ import {
   buildOrderWidgetSummary,
   emptyOrderWidgetSummary,
   sanitizeWidgetFeed,
+  type HeldLeatherBag,
   type OrderWidgetSummary
 } from "../src/lib/orderWidgetSummary";
 import { fillScriptableWidgetCode, scriptableStudioUrl } from "../src/lib/scriptableWidgetCode";
+import { withHoldDeposits } from "./leatherHolds";
+import { LEATHER_COLLECTION } from "./leatherSales";
 import { NAMED_FIRESTORE_DATABASE_ID, readFirebaseAppletConfig } from "./studioAdminAuth";
 
 export const WIDGET_FEED_OWNER_DOC = "studio";
@@ -112,10 +115,20 @@ async function readFeed(store: WidgetFeedStore, token: string): Promise<OrderWid
   return saved ? sanitizeWidgetFeed(saved) : null;
 }
 
+/** The leather bags on hold, each with its customer's deposit. */
+async function readHeldBags(store: WidgetFeedStore): Promise<HeldLeatherBag[]> {
+  const db = store.getDb();
+  if (!db) return ((await store.getLocal()).leatherPieces || []).filter((bag: any) => bag?.status === "on-hold");
+  const bags = (await db.collection(LEATHER_COLLECTION).get()).docs.map((doc) => ({ ...doc.data(), id: doc.id }) as HeldLeatherBag);
+  return withHoldDeposits(db, bags.filter((bag) => bag.status === "on-hold"));
+}
+
 export async function refreshWidgetFeed(store: WidgetFeedStore, today = new Date()): Promise<OrderWidgetSummary | null> {
   const owner = await readOwner(store);
   if (!owner) return null;
-  const summary = buildOrderWidgetSummary(await store.readOrders(), today);
+  // The bags first: a deposit paid in between makes an order, and that order then stands for its bag.
+  const heldBags = await readHeldBags(store);
+  const summary = buildOrderWidgetSummary(await store.readOrders(), today, heldBags);
   await writeFeed(store, owner.token, summary);
   return summary;
 }

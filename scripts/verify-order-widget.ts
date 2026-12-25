@@ -84,6 +84,21 @@ assert.strictEqual(mixed.inProgress[0].customerFirstName, "Bea");
 assert.ok(mixed.inProgress[0].shortCode);
 assert.ok(mixed.inProgress[0].createdAt);
 
+// ---- Leather bags on hold that have no order yet ----
+const heldBag = (extra: Record<string, any> = {}) => ({ id: "belgrave-25", name: "The Belgrave 25", colour: "Orange", status: "on-hold" as const, ...extra });
+const askedFor = heldBag({ holdId: "hold_1", deposit: { customerName: "Ana Ruiz", customerEmail: "ana@example.com", url: "https://square.link/u/secret", status: "sent" } });
+const held = buildOrderWidgetSummary([order()], today, [askedFor, heldBag({ id: "bag_2", name: "Mini" }), heldBag({ id: "bag_3", status: "available" }), heldBag({ id: "bag_4", status: "sold-out" })]);
+assert.strictEqual(held.inProgressCount, 1);
+assert.strictEqual(held.onHoldCount, 2, "only the bags that are on hold");
+assert.deepStrictEqual(
+  held.onHold.map((card) => [card.bagName, card.customerFirstName, card.holdNote]),
+  [["Belgrave 25 - Orange", "Ana", "Deposit not paid"], ["Mini - Orange", "", "No deposit asked for"]]
+);
+assert.ok(widgetFeedHasOnlySafeFields(held));
+for (const secret of ["ana@example.com", "square.link", "Ruiz"]) assert.ok(!JSON.stringify(held.onHold).includes(secret), `a held bag leaked ${secret}`);
+const depositPaid = buildOrderWidgetSummary([order({ id: "hold_1", heldBag: true, status: "Deposit Paid", total: 200, payments: [{ id: "p1", amount: 100 }] })], today, [askedFor]);
+assert.strictEqual(depositPaid.onHoldCount, 1, "a held bag with an order is counted once");
+
 const empty = buildOrderWidgetSummary([], today);
 assert.deepStrictEqual(
   { inProgressCount: empty.inProgressCount, onHoldCount: empty.onHoldCount, inProgress: empty.inProgress, onHold: empty.onHold },

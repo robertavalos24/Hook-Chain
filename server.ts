@@ -7426,6 +7426,7 @@ app.post("/api/leather-pieces/:id/hold", requireAdminAuth, async (req, res) => {
     // The link works from here on, so nothing below may turn this into an error.
     const { hold } = result as { hold: HoldRecord };
     await followSave("leatherPieces", bagId, { status: "on-hold", holdId: hold.id }, false);
+    scheduleWidgetFeedRefresh();
     const emailed = hold.customerEmail ? await emailHoldLink(db, hold) : false;
     return res.json({ success: true, url: hold.url, emailed });
   } catch (err: any) {
@@ -7496,6 +7497,7 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
       : withFile(await readRecord("leatherPieces", id));
     await followSave("leatherPieces", id, piece);
     publicLeatherCache = null;
+    scheduleWidgetFeedRefresh();
     return res.json({ success: true, data: piece });
   } catch (err: any) {
     console.error("[Leather Pieces] save error:", err);
@@ -7512,6 +7514,7 @@ app.delete("/api/leather-pieces/:id", requireAdminAuth, async (req, res) => {
     if (db) await db.collection("leatherPieces").doc(id).delete();
     await followSave("leatherPieces", id, null);
     publicLeatherCache = null;
+    scheduleWidgetFeedRefresh();
     return res.json({ success: true });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Couldn’t remove the bag." });
