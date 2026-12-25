@@ -79,6 +79,7 @@ export const KEPT: Kept[] = [
   { file: "src/pages/StudioWorkspace.tsx", text: "Enter your studio PIN to access the materials inventory matrix, live order queues, and bespoke recipe costing.", why: SIGN_IN },
   { file: "src/pages/StudioWorkspace.tsx", text: "Verifying PIN...", why: SIGN_IN },
   { file: "src/pages/StudioWorkspace.tsx", text: "Unlock Studio →", why: SIGN_IN },
+  { file: "src/components/IosWidgetSetupModal.tsx", text: "Edit the widget, set When Interacting to Open URL, and paste {x} .", why: "Scriptable's own name for opening the studio from the Home Screen widget" },
   { file: "src/pages/StudioWorkspace.tsx", text: "← Public Storefront", why: SIGN_IN },
   // src/StudioSettingsHub.tsx and src/lib/settingsForm.ts
   { file: "src/StudioSettingsHub.tsx", text: "Bespoke Silhouette", why: SHOP_FRONT },

@@ -148,6 +148,34 @@ service cloud.firestore {
       allow read, write: if isAdminUser();
     }
 
+    // Home Screen widget feed. Knowing the unguessable token is enough to read one
+    // compact, PII-free summary. Listing every feed is never allowed. The studio
+    // admin claim is required to write, rotate, or revoke a feed.
+    function isWidgetFeedToken(token) {
+      return token.size() >= 32 && token.size() <= 128;
+    }
+
+    function isValidWidgetFeed() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['updatedAt', 'inProgressCount', 'onHoldCount', 'inProgress', 'onHold'])
+        && data.updatedAt is string && data.updatedAt.size() <= 40
+        && data.inProgressCount is number && data.inProgressCount >= 0 && data.inProgressCount <= 500
+        && data.onHoldCount is number && data.onHoldCount >= 0 && data.onHoldCount <= 500
+        && data.inProgress is list && data.inProgress.size() <= 8
+        && data.onHold is list && data.onHold.size() <= 8;
+    }
+
+    match /widgetFeeds/{token} {
+      allow get: if isWidgetFeedToken(token);
+      allow list: if false;
+      allow create, update: if isAdminUser() && isWidgetFeedToken(token) && isValidWidgetFeed();
+      allow delete: if isAdminUser() && isWidgetFeedToken(token);
+    }
+
+    match /widgetFeedOwners/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
     match /backups/{docId} {
       allow read, write: if isAdminUser();
     }

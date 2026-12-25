@@ -37,7 +37,8 @@ import {
   DollarSign,
   Calculator,
   Star,
-  Menu
+  Menu,
+  Smartphone
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Ticket, Briefcase, Tag } from 'lucide-react';
@@ -65,6 +66,8 @@ import { givenBagKeys } from '../lib/bookEntry';
 import { MarketsRegisterManager } from '../MarketsRegisterManager';
 import { StudioSettingsHub } from '../StudioSettingsHub';
 import { ProductionKanbanBoard } from '../ProductionKanbanBoard';
+import IosWidgetSetupModal from '../components/IosWidgetSetupModal';
+import { buildOrderWidgetSummary } from '../lib/orderWidgetSummary';
 import { BookkeepingLedger } from '../components/BookkeepingLedger';
 import { StudioMarketsHub } from '../components/StudioMarketsHub';
 import {
@@ -302,6 +305,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   });
   const [orders, setOrders] = useState<any[]>([]);
+  const [isIosWidgetOpen, setIsIosWidgetOpen] = useState(false);
   const [recipes, setRecipes] = useState<any[]>(() => {
     try {
       const cached = localStorage.getItem('hc_recipes');
@@ -625,6 +629,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       };
     }
   }, [isAuthenticated, isFirebaseSignedIn, fetchStudioState]);
+
+  // Keep the Home Screen widget list in step with the orders on this desk.
+  const widgetOrderStamp = useMemo(
+    () => orders.map((order) => `${order?.id || ''}:${order?.status || ''}:${order?.updatedAt || ''}:${order?.dueDate || ''}`).join('|'),
+    [orders]
+  );
+  useEffect(() => {
+    if (!isAuthenticated || !ordersLoaded) return;
+    const timer = window.setTimeout(() => {
+      fetch('/api/widget-feed/refresh', { method: 'POST' }).catch(() => {});
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, ordersLoaded, widgetOrderStamp]);
 
   // Handle PIN Submission with Server Authentication & Brute-Force Shield
   const handlePinSubmit = async (e?: React.FormEvent) => {
@@ -1969,6 +1986,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
           <div className="flex items-center gap-1.5">
             <button
+              type="button"
+              data-testid="open-ios-widget-setup-header"
+              onClick={() => setIsIosWidgetOpen(true)}
+              title="iPhone widget"
+              aria-label="iPhone widget"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+            >
+              <Smartphone size={15} />
+            </button>
+            <button
               onClick={fetchStudioState}
               title="Refresh"
               aria-label="Refresh"
@@ -2070,6 +2097,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Footer Actions */}
         <div className={`${isMobileNavOpen ? 'block' : 'hidden'} md:block p-4 border-t border-[#1C1917]/10 space-y-2`}>
+          <button
+            type="button"
+            data-testid="open-ios-widget-setup"
+            onClick={() => setIsIosWidgetOpen(true)}
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 border border-[#1C1917]/20 rounded-xl text-xs font-medium hover:border-[#1C1917] transition-colors cursor-pointer"
+          >
+            <Smartphone size={14} />
+            <span>iPhone widget</span>
+          </button>
           <Link
             to="/home"
             className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 border border-[#1C1917]/20 rounded-xl text-xs font-medium hover:border-[#1C1917] transition-colors"
@@ -3377,6 +3413,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       </main>
 
       {isQuickAddOpen && <QuickAddBagSheet onClose={() => setIsQuickAddOpen(false)} onCreate={saveNewReadyMadeBag} />}
+
+      {isIosWidgetOpen && (
+        <IosWidgetSetupModal
+          open={isIosWidgetOpen}
+          liveSummary={buildOrderWidgetSummary(orders)}
+          onClose={() => setIsIosWidgetOpen(false)}
+          showToast={showToast}
+        />
+      )}
 
       {/* Phone tab bar: the four screens used most, the register, and the full menu */}
       {activeTab !== 'pos' && (
