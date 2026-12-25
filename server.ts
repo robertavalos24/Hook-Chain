@@ -99,6 +99,16 @@ import {
 import { listCrochetSignups, readCrochetSignup, saveCrochetSignup } from "./server/crochetSignups";
 import { isBackupDue, listBackups, makeBackup, readBackup } from "./server/backups";
 import { keepPhotoCopies, photosIn, photosNamedIn, readPhotoCopy } from "./server/photoCopies";
+import {
+  createWidgetFeedScheduler,
+  ensureWidgetFeed,
+  readWidgetFeedState,
+  refreshWidgetFeed,
+  revokeWidgetFeed,
+  rotateWidgetFeed,
+  widgetFeedPayload,
+  type WidgetFeedStore
+} from "./server/widgetFeed";
 import { PHOTO_COPIES } from "./src/lib/photoCopies";
 import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
 import { bagColour, bagCount, bagNameFrom, cleanBagName, lineNames, orderLines, orderMaterial, ownBagName } from "./src/lib/saleMaterial";
@@ -2793,6 +2803,78 @@ app.get("/api/orders", requireAdminAuth, async (req, res) => {
   }
 });
 
+const widgetFeedStore: WidgetFeedStore = {
+  getDb: () => getFirestoreInstance(),
+  readOrders: () => readOrders(),
+  getLocal: () => getStoredDatabase(),
+  saveLocal: (data) => saveStoredDatabase(data)
+};
+const widgetFeedJobs = createWidgetFeedScheduler(widgetFeedStore);
+
+function scheduleWidgetFeedRefresh() {
+  widgetFeedJobs.schedule();
+}
+
+function studioOriginFrom(req: any): string {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+  if (!host) return "https://hookandchain.co";
+  return `${proto}://${host}`;
+}
+
+app.get("/api/widget-feed", requireAdminAuth, async (req, res) => {
+  try {
+    const state = await readWidgetFeedState(widgetFeedStore);
+    if (!state) return res.json({ success: true, token: null, summary: null });
+    res.json(widgetFeedPayload(state, studioOriginFrom(req)));
+  } catch (err: any) {
+    console.error("[Widget feed] Could not read:", err?.message || err);
+    res.status(500).json({ success: false, error: "The widget list could not be loaded. Try again." });
+  }
+});
+
+app.post("/api/widget-feed", requireAdminAuth, async (req, res) => {
+  try {
+    const state = await ensureWidgetFeed(widgetFeedStore);
+    res.json(widgetFeedPayload(state, studioOriginFrom(req)));
+  } catch (err: any) {
+    console.error("[Widget feed] Could not make a token:", err?.message || err);
+    res.status(500).json({ success: false, error: "The widget token could not be made. Try again." });
+  }
+});
+
+app.post("/api/widget-feed/rotate", requireAdminAuth, async (req, res) => {
+  try {
+    const state = await rotateWidgetFeed(widgetFeedStore);
+    res.json(widgetFeedPayload(state, studioOriginFrom(req)));
+  } catch (err: any) {
+    console.error("[Widget feed] Could not rotate:", err?.message || err);
+    res.status(500).json({ success: false, error: "The widget token could not be rotated. Try again." });
+  }
+});
+
+app.post("/api/widget-feed/refresh", requireAdminAuth, async (req, res) => {
+  try {
+    await refreshWidgetFeed(widgetFeedStore);
+    const state = await readWidgetFeedState(widgetFeedStore);
+    if (!state) return res.json({ success: true, token: null, summary: null });
+    res.json(widgetFeedPayload(state, studioOriginFrom(req)));
+  } catch (err: any) {
+    console.error("[Widget feed] Could not refresh:", err?.message || err);
+    res.status(500).json({ success: false, error: "The Home Screen list could not be updated. Try again." });
+  }
+});
+
+app.delete("/api/widget-feed", requireAdminAuth, async (_req, res) => {
+  try {
+    await revokeWidgetFeed(widgetFeedStore);
+    res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Widget feed] Could not revoke:", err?.message || err);
+    res.status(500).json({ success: false, error: "The widget token could not be revoked. Try again." });
+  }
+});
+
 /** What the admin opens with: all of it, or an error. A part of it would pass for all there is. */
 app.get("/api/db/state", requireAdminAuth, async (req, res) => {
   try {
@@ -3527,7 +3609,9 @@ async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
   const targetId = String(normalizedOrder.id || normalizedOrder.orderId);
   const db = getFirestoreInstance();
   if (db) await db.collection("orders").doc(targetId).set(orderForRecords(normalizedOrder), { merge: true });
-  return syncStudioOrderLocalCache(normalizedOrder);
+  const saved = await syncStudioOrderLocalCache(normalizedOrder);
+  scheduleWidgetFeedRefresh();
+  return saved;
 }
 
 // Helper to compute immutable activityLog entries when an order's status or details are edited
@@ -3839,6 +3923,7 @@ async function runStudioOrderPaymentTransaction(
 
     await followLeatherSale(txResult.soldLeather);
     await syncStudioOrderLocalCache(txResult.order);
+    scheduleWidgetFeedRefresh();
     return { order: txResult.order, extra: txResult.extra };
   }
 
@@ -4988,6 +5073,7 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       if (first) return alreadyMade(first.order, first.quote);
     }
     await syncStudioOrderLocalCache(newOrder);
+    scheduleWidgetFeedRefresh();
     await followSave("quotes", String(existingQuote.id), cleanQuote);
 
     return res.json({
@@ -5164,6 +5250,7 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
     }
 
     await saveStoredDatabase(current);
+    scheduleWidgetFeedRefresh();
 
     res.json({
       success: true,
@@ -5638,6 +5725,7 @@ export async function notifyStudioOfNewOrder(order: {
   giftNote?: string;
   isGift?: boolean;
 }, about: keyof typeof NOTICE_ABOUT = "new"): Promise<void> {
+  scheduleWidgetFeedRefresh();
   try {
     const target = String(process.env.OWNER_NOTIFY_EMAIL || "hookanchain@gmail.com").trim();
     if (!target || /^(off|false|no|none)$/i.test(target) || !target.includes("@")) return;

@@ -46,6 +46,8 @@ jobs:
         run: npm run test:register-orders
       - name: Production board rules
         run: npm run test:production-board
+      - name: Home Screen widget order summary
+        run: npm run test:order-widget
       - name: Order row and Today rules
         run: npm run test:order-rows
       - name: Order payment and status email rules

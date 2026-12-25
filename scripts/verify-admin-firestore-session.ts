@@ -45,7 +45,8 @@ function assertRules() {
     "donations",
     "expenses",
     "admin_sessions",
-    "backups"
+    "backups",
+    "widgetFeedOwners"
   ];
 
   for (const name of privateCollections) {
